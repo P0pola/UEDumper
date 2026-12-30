@@ -8,7 +8,9 @@ namespace DumpWindow
 
 	void Update();
 
-	void Start();
+	void Start(bool ignoreProblem = false);
 
 	bool Continue(bool ignoreProblem);
+
+	bool Cancel();
 }

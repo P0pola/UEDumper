@@ -348,6 +348,30 @@ std::shared_ptr<MemoryProvider> MemoryProvider::Active()
 	return activeProvider;
 }
 
+MemoryProviderStatus MemoryProvider::ActiveStatus()
+{
+	std::shared_ptr<MemoryProvider> provider;
+
+	{
+		std::lock_guard lock(activeMutex);
+		provider = activeProvider;
+	}
+
+	if (!provider)
+		return {};
+
+	std::lock_guard lock(provider->mutex);
+
+	return {
+		.configured = true,
+		.injectedDll = provider->injectedDll,
+		.endpoint = provider->injectedDll ? std::string("dll") : provider->host + ':' + std::to_string(provider->port),
+		.connected = provider->socketHandle >= 0,
+		.capabilities = provider->capabilities,
+		.attachedProcessId = provider->attachedProcessId,
+	};
+}
+
 bool MemoryProvider::IsInjectedDllMode()
 {
 	std::lock_guard lock(activeMutex);

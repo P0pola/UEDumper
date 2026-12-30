@@ -6,7 +6,10 @@
 #include "Apps/Desktop/Settings.hpp"
 #include "Apps/Desktop/State.hpp"
 #include "Apps/Desktop/Windows/DumpWindow.hpp"
+#include "Apps/Desktop/Windows/EngineConfigDialog.hpp"
+#include "Apps/Desktop/Windows/HelloWindow.hpp"
 #include "Apps/Desktop/Windows/ScriptWindow.hpp"
+#include "Core/Base/PathText.hpp"
 #include "Mcp/McpServer.hpp"
 #include "Core/Base/Logger.hpp"
 #include "Mcp/McpTools.hpp"
@@ -15,6 +18,8 @@
 #include "Script/LuaCompletion.hpp"
 #include "Script/Repair/DumpRepair.hpp"
 #include "Script/ScriptEngine.hpp"
+
+#include <RmlUi/Core/StringUtilities.h>
 
 #include <chrono>
 #include <cstdint>
@@ -143,32 +148,146 @@ namespace
 		});
 	}
 
+	const char* ConfigSourceName(const Session::ConfigSource source)
+	{
+		switch (source)
+		{
+		case Session::ConfigSource::None: return "none";
+		case Session::ConfigSource::Loaded: return "loaded";
+		case Session::ConfigSource::Created: return "created";
+		case Session::ConfigSource::Unreadable: return "unreadable";
+		}
+
+		return "none";
+	}
+
+	std::expected<std::string, std::string> ConnectInjectedDll()
+	{
+		std::expected<std::string, std::string> result;
+		mcpServer->RunWhenPolled([&] { result = HelloWindow::ConnectInjectedDllCore(); });
+		return result;
+	}
+
+	std::string DefaultProjectName(const std::string& processName)
+	{
+		const auto stem = PathText::FromUtf8(processName).stem();
+
+		return stem.empty() ? std::string("Game") : PathText::ToUtf8(stem);
+	}
+
+	std::expected<std::string, std::string> StartDumpFromMcp(const bool ignoreProblem, const std::string& requestedProject)
+	{
+		std::expected<std::string, std::string> result;
+
+		mcpServer->RunWhenPolled([&]
+		{
+			if (Session::IsBusy())
+			{
+				result = std::unexpected("A dump or export is already running.");
+				return;
+			}
+
+			if (EngineConfigDialog::IsFinding())
+			{
+				result = std::unexpected("Wait for offset search to finish.");
+				return;
+			}
+
+			if (!State::process)
+			{
+				result = std::unexpected("No process is attached. Connect the injected DLL or attach to a process first.");
+				return;
+			}
+
+			if (!Session::CanDump())
+			{
+				result = std::unexpected("No usable engine config is loaded for the attached process.");
+				return;
+			}
+
+			const auto projectName = Rml::StringUtilities::StripWhitespace(requestedProject);
+
+			if (Session::ProjectDirectory().empty())
+			{
+				const auto name = projectName.empty() ? DefaultProjectName(State::process->Name()) : projectName;
+				const auto created = HelloWindow::CreateProjectDirectory(name);
+
+				if (!created)
+				{
+					result = std::unexpected(created.error());
+					return;
+				}
+			}
+			else if (!projectName.empty())
+			{
+				const auto currentName = State::projectName.empty() ? PathText::ToUtf8(Session::ProjectDirectory().filename()) : std::string(State::projectName);
+
+				if (currentName != projectName)
+				{
+					result = std::unexpected("A different project is already selected. Close it before starting another project.");
+					return;
+				}
+			}
+
+			State::projectCreated = true;
+			Logger::Log(LogLevel::Info, "MAIN", "Target application: %s", State::process->Name().c_str());
+			DumpWindow::Start(ignoreProblem);
+
+			result = std::format("Dump started for {}. Call get_dump_status to follow it.", State::process->Name());
+		});
+
+		return result;
+	}
+
+	bool CancelDump()
+	{
+		bool cancelled = false;
+		mcpServer->RunWhenPolled([&] { cancelled = DumpWindow::Cancel(); });
+		return cancelled;
+	}
+
 	McpTools::SessionContext ReadSession(std::list<SessionCopy>& sessions)
 	{
+		McpTools::SessionContext context;
+		context.allowsConfigDownloads = Settings::dumpspaceDownloads;
+		context.configDirectory = Session::ConfigDirectory();
+		context.projectDirectory = Session::ProjectDirectory();
+		context.projectsDirectory = Session::ProjectsDirectory();
+		context.projectCreated = State::projectCreated;
+		context.projectName = State::projectName;
+		context.screen = State::screen;
+		context.reloadConfig = &ReloadConfig;
+		context.connectInjectedDll = &ConnectInjectedDll;
+		context.startDump = &StartDumpFromMcp;
+		context.cancelDump = &CancelDump;
+
 		if (Session::IsBusy())
 		{
 			const auto& progress = Session::Progress();
 			const auto steps = progress.Steps();
 			const auto activity = steps.empty() ? std::string() : " " + steps.back().text + ".";
+			const bool cancelRequested = progress.cancelRequested.load();
 
-			return {
-				.busy = true,
-				.status = std::format("Working: step {} of 4, {} of {}.{}", progress.phase.load() + 1, progress.done.load(), progress.total.load(), activity),
-				.allowsConfigDownloads = Settings::dumpspaceDownloads,
-			};
+			context.busy = true;
+			context.cancelRequested = cancelRequested;
+			context.status = std::format("Working: step {} of 4, {} of {}.{}{}", progress.phase.load() + 1, progress.done.load(), progress.total.load(), activity, cancelRequested ? " Cancellation requested." : "");
+
+			return context;
 		}
 
-		auto& session = sessions.emplace_back();
+		context.configPath = Session::ConfigPath();
+		context.configSource = ConfigSourceName(Session::GetConfigSource());
+		context.configReady = Session::IsConfigReady();
+		context.canDump = Session::CanDump();
+		context.hasDump = Session::HasDump();
+		context.dumpPaused = Session::DumpProblem() != nullptr;
 
-		McpTools::SessionContext context;
+		auto& session = sessions.emplace_back();
 		context.engine = ToolEngine();
 
 		session.config = context.engine ? context.engine->Config() : Session::Config();
 
 		context.config = &session.config;
-		context.configDirectory = Session::ConfigDirectory();
-		context.allowsConfigDownloads = Settings::dumpspaceDownloads;
-		context.reloadConfig = &ReloadConfig;
 
 		if (const auto* problem = Session::DumpProblem())
 		{
@@ -186,7 +305,6 @@ namespace
 
 		context.database = &Session::Database();
 		context.names = context.engine ? &context.engine->Names().CachedNames() : &Session::Names();
-		context.projectDirectory = Session::ProjectDirectory();
 		context.exportOptions = Settings::exportOptions;
 
 		return context;

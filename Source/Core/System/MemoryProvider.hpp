@@ -21,12 +21,24 @@ struct ProviderAttachment
 	Module mainModule;
 };
 
+struct MemoryProviderStatus
+{
+	bool configured = false;
+	bool injectedDll = false;
+	std::string endpoint;
+	bool connected = false;
+	uint32_t capabilities = 0;
+	uint32_t attachedProcessId = 0;
+};
+
 class MemoryProvider
 {
 public:
 	static bool Configure(const std::string& endpoint);
 
 	[[nodiscard]] static std::shared_ptr<MemoryProvider> Active();
+
+	[[nodiscard]] static MemoryProviderStatus ActiveStatus();
 
 	[[nodiscard]] static bool IsInjectedDllMode();
 

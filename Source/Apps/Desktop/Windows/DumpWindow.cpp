@@ -221,10 +221,7 @@ namespace
 
 	void CancelDump(Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&)
 	{
-		cancelling = true;
-		Session::CancelJob();
-
-		State::Dirty("dump_cancelling");
+		DumpWindow::Cancel();
 	}
 
 	void ContinueDump(Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments)
@@ -325,10 +322,10 @@ void DumpWindow::Update()
 	RefreshStages();
 }
 
-void DumpWindow::Start()
+void DumpWindow::Start(const bool ignoreProblem)
 {
 	Session::BeginDump();
-	Run(false);
+	Run(ignoreProblem);
 }
 
 bool DumpWindow::Continue(const bool ignoreProblem)
@@ -337,5 +334,17 @@ bool DumpWindow::Continue(const bool ignoreProblem)
 		return false;
 
 	Run(ignoreProblem);
+	return true;
+}
+
+bool DumpWindow::Cancel()
+{
+	if (!Session::IsBusy())
+		return false;
+
+	cancelling = true;
+	Session::CancelJob();
+
+	State::Dirty("dump_cancelling");
 	return true;
 }

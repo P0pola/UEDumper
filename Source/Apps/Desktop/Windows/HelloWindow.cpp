@@ -1,6 +1,7 @@
 #include "Apps/Desktop/Windows/HelloWindow.hpp"
 
 #include "Core/Base/Logger.hpp"
+#include "Core/Base/PathText.hpp"
 #include "Apps/Desktop/Localization.hpp"
 #include "Core/System/MemoryProvider.hpp"
 #include "Apps/Desktop/Automation.hpp"
@@ -18,6 +19,7 @@
 #include <cctype>
 #include <charconv>
 #include <filesystem>
+#include <format>
 
 namespace
 {
@@ -41,39 +43,17 @@ namespace
 
 	void CreateProject(Rml::DataModelHandle model, Rml::Event&, const Rml::VariantList&)
 	{
-		if (!CanCreateProject())
-			return;
+		const auto created = HelloWindow::CreateProjectDirectory(projectInput);
 
-		const auto name = Rml::StringUtilities::StripWhitespace(projectInput);
-
-		if (name.find_first_of("<>:\"/\\|?*") != Rml::String::npos || name == "." || name == "..")
+		if (!created)
 		{
-			projectError = Localization::TranslateDynamic("Couldn't create the folder. The project may already exist, or the name isn't a valid folder name.");
-			model.DirtyVariable("project_error");
-			return;
-		}
-
-		const auto directory = Session::ProjectsDirectory() / name;
-
-		std::error_code errorCode;
-		createdProjectFolder = std::filesystem::create_directories(directory, errorCode);
-
-		if (errorCode)
-		{
-			projectError = Localization::TranslateDynamic("Couldn't create the folder: " + errorCode.message());
+			projectError = Localization::TranslateDynamic(created.error());
 			model.DirtyVariable("project_error");
 			return;
 		}
 
 		projectError.clear();
-
-		Session::SetProjectDirectory(directory);
-		State::projectName = name;
-		State::projectCreated = true;
-
 		model.DirtyAllVariables();
-
-		Logger::Log(LogLevel::Info, "ENGINESETTINGS", "Created project folder %s", State::ProjectFolder().c_str());
 	}
 
 	void ChangeProject(Rml::DataModelHandle model, Rml::Event&, const Rml::VariantList&)
@@ -164,7 +144,7 @@ namespace
 		Logger::Log(LogLevel::Info, "MEMORY", "Detached from the game");
 	}
 
-	void ConnectInjectedDll(Rml::DataModelHandle model, Rml::Event&, const Rml::VariantList&)
+	void ConnectInjectedDll(Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&)
 	{
 		if (Session::IsBusy() || EngineConfigDialog::IsFinding())
 		{
@@ -175,32 +155,7 @@ namespace
 		if (Automation::RefuseWhileToolRuns())
 			return;
 
-		processError.clear();
-		model.DirtyVariable("process_error");
-
-		const auto previousProvider = Settings::memoryProvider;
-
-		if (!MemoryProvider::Configure("dll"))
-		{
-			processError = Localization::TranslateDynamic("The injected DLL provider isn't available on this platform.");
-			model.DirtyVariable("process_error");
-			return;
-		}
-
-		const auto processes = Process::List();
-
-		if (processes.empty())
-		{
-			MemoryProvider::Configure(previousProvider);
-			processError = Localization::TranslateDynamic("No game with an injected UEMenu DLL was found.");
-			model.DirtyVariable("process_error");
-			return;
-		}
-
-		Settings::memoryProvider = "dll";
-		Settings::Save();
-
-		HelloWindow::AttachProcess(processes.front().processId);
+		(void)HelloWindow::ConnectInjectedDllCore();
 	}
 
 	void StartDump(Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&)
@@ -269,21 +224,42 @@ void HelloWindow::AttachProcess(const uint32_t processId)
 	if (Automation::RefuseWhileToolRuns())
 		return;
 
+	(void)AttachProcessCore(processId);
+}
+
+std::expected<std::string, std::string> HelloWindow::AttachProcessCore(const uint32_t processId)
+{
+	if (Session::IsBusy() || EngineConfigDialog::IsFinding())
+		return std::unexpected("Wait for the running task to finish");
+
 	auto attached = Process::Attach(processId);
 
 	if (!attached)
 	{
-		processError = Localization::TranslateDynamic(Process::Describe(attached.error()));
+		const auto error = std::string(Process::Describe(attached.error()));
+		processError = Localization::TranslateDynamic(error);
 		State::Model().DirtyVariable("process_error");
 
-		Logger::Log(LogLevel::Error, "MEMORY", "Couldn't attach to PID %u: %s", processId, processError.c_str());
-		return;
+		Logger::Log(LogLevel::Error, "MEMORY", "Couldn't attach to PID %u: %s", processId, error.c_str());
+		return std::unexpected(error);
 	}
 
 	processError.clear();
-	State::process = std::move(*attached);
 
+	const bool hadProject = Session::HasDump() || Session::GetEngine() != nullptr;
+
+	if (hadProject)
+	{
+		Session::CloseProject();
+		State::projectName.clear();
+		State::projectCreated = false;
+		State::offline = false;
+	}
+
+	State::process = std::move(*attached);
 	Session::LoadConfigFor(*State::process);
+
+	std::string offsetsWarning;
 
 	if (MemoryProvider::IsInjectedDllMode())
 	{
@@ -292,14 +268,109 @@ void HelloWindow::AttachProcess(const uint32_t processId)
 		if (Session::ImportProviderOffsets(offsetsError))
 			Logger::Log(LogLevel::Info, "MEMORY", "Imported engine offsets from the injected UEMenu DLL");
 		else
+		{
+			offsetsWarning = offsetsError;
 			Logger::Log(LogLevel::Warning, "MEMORY", "%s", offsetsError.c_str());
+		}
 	}
 
-	State::Model().DirtyAllVariables();
+	if (hadProject)
+		State::SetScreen("start");
+	else
+		State::Model().DirtyAllVariables();
 
 	const auto& mainModule = State::process->MainModule();
 
 	Logger::Log(LogLevel::Info, "MEMORY", "Attached to %s (PID %s)", State::process->Name().c_str(), Workspace::Hex(processId, 5).c_str());
-
 	Logger::Log(LogLevel::Info, "MEMORY", "Main module %s at %s, size %s", mainModule.name.c_str(), Workspace::Hex(mainModule.baseAddress, 12).c_str(), Workspace::Hex(mainModule.size).c_str());
+
+	auto summary = std::format("Attached to {} (PID {}).", State::process->Name(), processId);
+
+	if (!offsetsWarning.empty())
+		summary += " " + offsetsWarning;
+
+	return summary;
+}
+
+std::expected<std::string, std::string> HelloWindow::ConnectInjectedDllCore()
+{
+	const auto fail = [](std::string message) -> std::expected<std::string, std::string>
+	{
+		processError = Localization::TranslateDynamic(message);
+		State::Model().DirtyVariable("process_error");
+		return std::unexpected(std::move(message));
+	};
+
+	if (Session::IsBusy() || EngineConfigDialog::IsFinding())
+		return fail("Wait for the running task to finish");
+
+	const auto previousProvider = Settings::memoryProvider;
+
+	if (!MemoryProvider::Configure("dll"))
+		return fail("The injected DLL provider isn't available on this platform.");
+
+	const auto processes = Process::List();
+
+	if (processes.empty())
+	{
+		MemoryProvider::Configure(previousProvider);
+		return fail("No game with an injected UEMenu DLL was found.");
+	}
+
+	const auto& selected = processes.front();
+	const auto attached = AttachProcessCore(selected.processId);
+
+	if (!attached)
+	{
+		MemoryProvider::Configure(previousProvider);
+		return std::unexpected(attached.error());
+	}
+
+	Settings::memoryProvider = "dll";
+	Settings::Save();
+
+	processError.clear();
+	State::Model().DirtyAllVariables();
+
+	return std::format("Connected to {} (PID {}) through the injected UEMenu DLL. {}", selected.name, selected.processId, *attached);
+}
+
+std::expected<std::string, std::string> HelloWindow::CreateProjectDirectory(const std::string& name)
+{
+	if (Session::IsBusy() || EngineConfigDialog::IsFinding())
+		return std::unexpected("Wait for the running task to finish");
+
+	const auto trimmed = Rml::StringUtilities::StripWhitespace(name);
+
+	if (trimmed.empty())
+		return std::unexpected("Enter a project name.");
+
+	const bool hasInvalidCharacter = std::ranges::any_of(trimmed, [](const unsigned char character)
+	{
+		return character < 0x20 || character == '<' || character == '>' || character == ':' || character == '"' || character == '/' || character == '\\' || character == '|' || character == '?' || character == '*';
+	});
+
+	if (hasInvalidCharacter || trimmed == "." || trimmed == ".." || trimmed.back() == ' ' || trimmed.back() == '.')
+		return std::unexpected("Couldn't create the folder. The project may already exist, or the name isn't a valid folder name.");
+
+	const auto directory = Session::ProjectsDirectory() / PathText::FromUtf8(trimmed);
+
+	std::error_code errorCode;
+	createdProjectFolder = std::filesystem::create_directories(directory, errorCode);
+
+	if (errorCode)
+		return std::unexpected("Couldn't create the folder: " + errorCode.message());
+
+	if (!std::filesystem::is_directory(directory, errorCode) || errorCode)
+		return std::unexpected("Couldn't create the folder. The project may already exist, or the name isn't a valid folder name.");
+
+	Session::SetProjectDirectory(directory);
+	State::projectName = trimmed;
+	State::projectCreated = true;
+
+	State::Model().DirtyAllVariables();
+
+	Logger::Log(LogLevel::Info, "ENGINESETTINGS", "Created project folder %s", State::ProjectFolder().c_str());
+
+	return std::string(trimmed);
 }
