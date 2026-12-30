@@ -54,8 +54,15 @@ std::string_view EngineVersionName(const EngineVersion version)
 
 std::optional<EngineVersion> ParseEngineVersion(std::string_view text)
 {
-	if (text.ends_with(".0") && text.size() > 3)
-		text.remove_suffix(2);
+	const auto firstDot = text.find('.');
+
+	if (firstDot != std::string_view::npos)
+	{
+		const auto secondDot = text.find('.', firstDot + 1);
+
+		if (secondDot != std::string_view::npos)
+			text = text.substr(0, secondDot);
+	}
 
 	for (size_t index = 0; index < versionNames.size(); index++)
 	{

@@ -69,8 +69,8 @@ fi
 cmake "${configureArguments[@]}"
 cmake --build --preset "$preset" --parallel "$jobs"
 
-outputName="UEDumper"
-[[ "$platform" == "windows-mingw" ]] && outputName="UEDumper.exe"
+outputName="ntedumper"
+[[ "$platform" == "windows-mingw" ]] && outputName="ntedumper.exe"
 
 outputPlatform="Linux"
 [[ "$platform" == "windows-mingw" ]] && outputPlatform="Windows"

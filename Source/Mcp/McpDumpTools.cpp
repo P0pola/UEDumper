@@ -924,7 +924,7 @@ void McpTools::RegisterDumpTools(McpServer& server, ScriptEngine::ProcessProvide
 		if (context.busy)
 			return { "UEDumper is busy with a dump or an export. Try again when it finishes.", true };
 
-		const auto config = context.config ? *context.config : EngineConfig::Default(EngineVersion::UE4_27);
+		const auto config = context.config ? *context.config : EngineConfig::Default(EngineVersion::UE5_06);
 
 		auto decryption = DecryptionScript::Load(config, context.configDirectory, processProvider);
 		if (!decryption)

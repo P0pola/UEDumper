@@ -1,6 +1,7 @@
 #include "Apps/Desktop/State.hpp"
 
 #include "Core/Base/Logger.hpp"
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Platform/Window.hpp"
 #include "Apps/Desktop/Session.hpp"
 #include "Apps/Desktop/Workspace.hpp"
@@ -19,7 +20,6 @@ namespace
 
 	Rml::DataModelHandle modelHandle;
 
-	Rml::String dumperVersion = "Version " UEDUMPER_VERSION;
 	Rml::String rmluiVersion;
 
 	Rml::String toastText;
@@ -32,11 +32,14 @@ namespace
 	Rml::String EngineVersionText()
 	{
 		if (Session::GetConfigSource() == Session::ConfigSource::None)
-			return "No engine config";
+			return Localization::Tr("No engine config");
 
 		const auto& config = Session::Config();
 
-		return config.versionFound || !config.autoVersion ? "Unreal Engine " + config.VersionName() : std::string("Unreal Engine, version unknown");
+		if (config.versionFound || !config.autoVersion)
+			return Localization::IsChinese() ? "虚幻引擎 " + config.VersionName() : "Unreal Engine " + config.VersionName();
+
+		return Localization::Tr("Unreal Engine, version unknown");
 	}
 
 	Rml::String EngineShortName()
@@ -89,7 +92,7 @@ void State::Bind(Rml::DataModelConstructor& constructor)
 	constructor.Bind("project_created", &projectCreated);
 	constructor.BindFunc("process_found", [](Rml::Variant& value) { value = process.has_value(); });
 
-	constructor.Bind("dumper_version", &dumperVersion);
+	constructor.BindFunc("dumper_version", [](Rml::Variant& value) { value = Rml::String(Localization::IsChinese() ? "版本 " UEDUMPER_VERSION : "Version " UEDUMPER_VERSION); });
 	constructor.Bind("rmlui_version", &rmluiVersion);
 
 	constructor.Bind("toast_text", &toastText);
@@ -109,15 +112,15 @@ void State::Bind(Rml::DataModelConstructor& constructor)
 	constructor.BindFunc("status_text", [](Rml::Variant& value)
 	{
 		if (screen == "dumping")
-			value = Rml::String("Dumping");
+			value = Rml::String(Localization::Tr("Dumping"));
 		else if (screen == "live")
-			value = Rml::String("Live");
+			value = Rml::String(Localization::Tr("Live"));
 		else if (offline)
-			value = Rml::String("Offline");
+			value = Rml::String(Localization::Tr("Offline"));
 		else if (process || HasPackages())
-			value = Rml::String("Attached");
+			value = Rml::String(Localization::Tr("Attached"));
 		else
-			value = Rml::String("No process");
+			value = Rml::String(Localization::Tr("No process"));
 	});
 
 	constructor.BindFunc("status_state", [](Rml::Variant& value)
@@ -214,7 +217,7 @@ std::string State::DisplayPath(const std::filesystem::path& path)
 
 void State::ShowToast(const Rml::String& message)
 {
-	toastText = message;
+	toastText = Localization::TranslateDynamic(message);
 	toastVisible = true;
 	toastHideTime = Clock::now() + toastDuration;
 
@@ -231,7 +234,7 @@ void State::CopyText(const Rml::String& text, const Rml::String& toastMessage)
 
 void State::RunProcessing(const Rml::String& title, Session::JobWork work, std::function<void()> onSuccess)
 {
-	processingTitle = title;
+	processingTitle = Localization::TranslateDynamic(title);
 	processingWidth = "0%";
 
 	modelHandle.DirtyVariable("processing_title");

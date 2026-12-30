@@ -1,5 +1,6 @@
 #include "Apps/Desktop/Windows/DumpspaceUploadDialog.hpp"
 
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Platform/Window.hpp"
 #include "Apps/Desktop/Session.hpp"
 #include "Apps/Desktop/Settings.hpp"
@@ -167,12 +168,12 @@ namespace
 		if (gamesJob.valid())
 		{
 			newGame = false;
-			gameState = "Checking Dumpspace's game list…";
+			gameState = Localization::Tr("Checking Dumpspace's game list…");
 		}
 		else if (!gamesError.empty())
 		{
 			newGame = false;
-			gameState = "Dumpspace's game list couldn't be loaded (" + gamesError + "). Add an image if the game is new on Dumpspace.";
+			gameState = Localization::IsChinese() ? "无法加载 Dumpspace 游戏列表（" + gamesError + "）。如果游戏在 Dumpspace 上是新的，请添加图片。" : "Dumpspace's game list couldn't be loaded (" + gamesError + "). Add an image if the game is new on Dumpspace.";
 		}
 		else if (trimmedName.empty())
 		{
@@ -182,7 +183,7 @@ namespace
 		else if (!listedGame)
 		{
 			newGame = true;
-			gameState = gameMatches.empty() ? "New game on Dumpspace, it needs an image for its thumbnail." : "Pick the game above if it's already on Dumpspace. A new game needs an image for its thumbnail.";
+			gameState = gameMatches.empty() ? Localization::Tr("New game on Dumpspace, it needs an image for its thumbnail.") : Localization::Tr("Pick the game above if it's already on Dumpspace. A new game needs an image for its thumbnail.");
 		}
 		else
 		{
@@ -190,8 +191,7 @@ namespace
 
 			const bool hasPlatform = std::ranges::find(listedGame->platforms, platform) != listedGame->platforms.end();
 
-			gameState =
-				hasPlatform ? "Updates " + listedGame->name + " (" + platform + ") on Dumpspace." : "Adds " + platform + " to " + listedGame->name + ", which is on Dumpspace for " + TextHelpers::JoinNames(listedGame->platforms) + ".";
+			gameState = Localization::IsChinese() ? (hasPlatform ? "将更新 Dumpspace 上的 " + listedGame->name + "（" + platform + "）。" : "将 " + platform + " 添加到 " + listedGame->name + "，该游戏目前在 Dumpspace 上支持 " + TextHelpers::JoinNames(listedGame->platforms) + "。") : (hasPlatform ? "Updates " + listedGame->name + " (" + platform + ") on Dumpspace." : "Adds " + platform + " to " + listedGame->name + ", which is on Dumpspace for " + TextHelpers::JoinNames(listedGame->platforms) + ".");
 		}
 
 		State::Dirty("dsu_matches");
@@ -336,7 +336,7 @@ namespace
 
 	void PickImage()
 	{
-		Window::ShowOpenFileDialog("JPEG images", "jpg;jpeg", [](const std::filesystem::path& path)
+		Window::ShowOpenFileDialog(Localization::Tr("JPEG images"), "jpg;jpeg", [](const std::filesystem::path& path)
 		{
 			const std::scoped_lock lock(pickedImageMutex);
 			pickedImage = path;
@@ -424,19 +424,20 @@ void DumpspaceUploadDialog::Bind(Rml::DataModelConstructor& constructor)
 	constructor.Bind("dsu_platforms", &platformNames);
 	constructor.Bind("dsu_uploader", &uploader);
 	constructor.Bind("dsu_matches", &gameMatches);
-	constructor.Bind("dsu_game_state", &gameState);
 	constructor.Bind("dsu_new_game", &newGame);
 	constructor.Bind("dsu_files", &fileRows);
-	constructor.Bind("dsu_files_error", &filesError);
 	constructor.Bind("dsu_image", &imageText);
-	constructor.Bind("dsu_image_error", &imageError);
-	constructor.Bind("dsu_form_error", &formError);
+
+	constructor.BindFunc("dsu_game_state", [](Rml::Variant& value) { value = Rml::String(Localization::TranslateDynamic(gameState)); });
+	constructor.BindFunc("dsu_files_error", [](Rml::Variant& value) { value = Rml::String(Localization::TranslateDynamic(filesError)); });
+	constructor.BindFunc("dsu_image_error", [](Rml::Variant& value) { value = Rml::String(Localization::TranslateDynamic(imageError)); });
+	constructor.BindFunc("dsu_form_error", [](Rml::Variant& value) { value = Rml::String(Localization::TranslateDynamic(formError)); });
 
 	constructor.BindFunc("dsu_show_image", [](Rml::Variant& value) { value = newGame || !gamesError.empty(); });
 
-	constructor.BindFunc("dsu_step", [](Rml::Variant& value) { value = uploadStatus.step; });
+	constructor.BindFunc("dsu_step", [](Rml::Variant& value) { value = Rml::String(Localization::TranslateDynamic(uploadStatus.step)); });
 
-	constructor.BindFunc("dsu_message", [](Rml::Variant& value) { value = uploadStatus.message; });
+	constructor.BindFunc("dsu_message", [](Rml::Variant& value) { value = Rml::String(Localization::TranslateDynamic(uploadStatus.message)); });
 
 	constructor.BindFunc("dsu_pr_url", [](Rml::Variant& value) { value = uploadStatus.pullRequestUrl; });
 
@@ -542,7 +543,7 @@ void DumpspaceUploadDialog::Update(Rml::DataModelHandle model)
 		progress.reset();
 
 		if (State::dialog != "dumpspace-upload")
-			State::ShowToast("Dumpspace upload: " + uploadStatus.step);
+			State::ShowToast("Dumpspace upload: " + Localization::Tr(uploadStatus.step));
 	}
 
 	ShowStatus();

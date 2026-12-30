@@ -1,5 +1,6 @@
 #include "Core/Base/Logger.hpp"
 #include "Apps/Desktop/Automation.hpp"
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Interface.hpp"
 #include "Apps/Desktop/Platform/Window.hpp"
 #include "Apps/Desktop/Settings.hpp"
@@ -9,12 +10,14 @@
 
 int main(int, char**)
 {
-	Logger::Log(LogLevel::Info, "MAIN", "Starting UEDumper %s", UEDUMPER_VERSION);
+	Logger::Log(LogLevel::Info, "MAIN", "Starting ntedumper %s", UEDUMPER_VERSION);
 
-	if (!Window::Create("UEDumper", 1280, 800))
+	if (!Window::Create("ntedumper", 1280, 800))
 		return 1;
 
 	Settings::Load(Window::GetBaseDirectory() / "UEDumper.toml");
+	Localization::SetLanguage(Localization::ParseLanguage(Settings::language));
+	Settings::language = Localization::LanguageCode(Localization::CurrentLanguage());
 	Logger::SetLogLevel(Settings::showAllLogLevels ? LogLevel::All : LogLevel::Normal);
 	MemoryProvider::Configure(Settings::memoryProvider);
 

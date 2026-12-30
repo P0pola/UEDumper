@@ -75,7 +75,7 @@ set "OUTPUT_CONFIGURATION=Release"
 if /i "%CONFIGURATION%"=="debug" set "OUTPUT_CONFIGURATION=Debug"
 
 echo.
-echo Built !PROJECT_DIRECTORY!Output\Windows\!OUTPUT_CONFIGURATION!\UEDumper.exe
+echo Built !PROJECT_DIRECTORY!Output\Windows\!OUTPUT_CONFIGURATION!\ntedumper.exe
 popd
 exit /b 0
 

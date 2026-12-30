@@ -1,6 +1,7 @@
 #include "Apps/Desktop/Windows/GenerateDialog.hpp"
 
 #include "Apps/Desktop/Session.hpp"
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Settings.hpp"
 #include "Apps/Desktop/State.hpp"
 #include "Core/Export/FeatureFlags.hpp"
@@ -34,27 +35,27 @@ namespace
 	Rml::String OutputDescription()
 	{
 		if (Settings::generateOutput == internalSdkOutput)
-			return "A DLL project with functions you can call through ProcessEvent. Experimental, and only in C++.";
+			return Localization::TranslateDynamic("A DLL project with functions you can call through ProcessEvent. Experimental, and only in C++.");
 
 		if (Settings::generateOutput == mdkOutput)
-			return "A project that attaches to the game and reads it from outside, with a test program.";
+			return Localization::TranslateDynamic("A project that attaches to the game and reads it from outside, with a test program.");
 
-		return "Only the types: every class, struct and enum with its exact layout.";
+		return Localization::TranslateDynamic("Only the types: every class, struct and enum with its exact layout.");
 	}
 
 	Rml::String LanguageDescription()
 	{
 		if (Settings::generateOutput == internalSdkOutput)
-			return "A CMake project. Needs CMake and a C++20 compiler.";
+			return Localization::TranslateDynamic("A CMake project. Needs CMake and a C++20 compiler.");
 
 		const bool isMdk = Settings::generateOutput == mdkOutput;
 
 		switch (SelectedLanguage())
 		{
-		case Language::Rust: return isMdk ? "A Cargo package without dependencies. Needs Rust 1.77 or newer." : "A Cargo library without dependencies. Needs Rust 1.77 or newer.";
-		case Language::CSharp: return isMdk ? "Two .NET projects, a library and the test program. Needs the .NET 8 SDK or newer." : "A .NET class library. Needs the .NET 8 SDK or newer.";
-		case Language::Lua: return isMdk ? "Lua files you can edit and run right away. Needs LuaJIT." : "Tables with offsets, sizes and enum values. Runs in Lua 5.1 or newer.";
-		default: return isMdk ? "A CMake project. Needs CMake and a C++23 compiler." : "Headers to include in your own project.";
+		case Language::Rust: return Localization::TranslateDynamic(isMdk ? "A Cargo package without dependencies. Needs Rust 1.77 or newer." : "A Cargo library without dependencies. Needs Rust 1.77 or newer.");
+		case Language::CSharp: return Localization::TranslateDynamic(isMdk ? "Two .NET projects, a library and the test program. Needs the .NET 8 SDK or newer." : "A .NET class library. Needs the .NET 8 SDK or newer.");
+		case Language::Lua: return Localization::TranslateDynamic(isMdk ? "Lua files you can edit and run right away. Needs LuaJIT." : "Tables with offsets, sizes and enum values. Runs in Lua 5.1 or newer.");
+		default: return Localization::TranslateDynamic(isMdk ? "A CMake project. Needs CMake and a C++23 compiler." : "Headers to include in your own project.");
 		}
 	}
 
@@ -122,9 +123,9 @@ namespace
 		const auto output = Settings::generateOutput;
 		const auto language = SelectedLanguage();
 		const std::string_view label = output == sdkOutput ? "SDK" : output == mdkOutput ? "MDK" : "internal SDK";
-		const auto written = std::format("{} written to {}", output == internalSdkOutput ? "Internal SDK" : label, OutputFolder().string());
+		const auto written = Localization::IsChinese() ? std::format("{} 已写入 {}", output == internalSdkOutput ? "Internal SDK" : label, OutputFolder().string()) : std::format("{} written to {}", output == internalSdkOutput ? "Internal SDK" : label, OutputFolder().string());
 
-		State::RunProcessing(std::format("Generating {} in {}", label, Languages::Get(language).name), [output, language](DumpProgress& progress, std::string& error) { return Generate(output, language, progress, error); },
+		State::RunProcessing(Localization::IsChinese() ? std::format("正在生成 {}：{}", label, Languages::Get(language).name) : std::format("Generating {} in {}", label, Languages::Get(language).name), [output, language](DumpProgress& progress, std::string& error) { return Generate(output, language, progress, error); },
 			[written] { State::ShowToast(written); });
 	}
 

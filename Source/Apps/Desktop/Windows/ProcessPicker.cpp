@@ -1,5 +1,6 @@
 #include "Apps/Desktop/Windows/ProcessPicker.hpp"
 
+#include "Apps/Desktop/Localization.hpp"
 #include "Core/Base/Platform.hpp"
 #include "Core/Base/TextHelpers.hpp"
 #include "Core/System/Process.hpp"
@@ -10,6 +11,7 @@
 #include <RmlUi/Core/StringUtilities.h>
 
 #include <algorithm>
+#include <format>
 #include <compare>
 #include <string_view>
 
@@ -207,7 +209,10 @@ void ProcessPicker::Bind(Rml::DataModelConstructor& constructor)
 	constructor.Bind("picker_ascending", &sortAscending);
 	constructor.Bind("show_thread_names", &showThreadNames);
 
-	constructor.BindFunc("picker_count_text", [](Rml::Variant& value) { value = std::to_string(processRows.size()) + " of " + std::to_string(runningProcesses.size()) + " processes"; });
+	constructor.BindFunc("picker_count_text", [](Rml::Variant& value)
+	{
+		value = Localization::IsChinese() ? std::format("显示 {} / {} 个进程", processRows.size(), runningProcesses.size()) : std::to_string(processRows.size()) + " of " + std::to_string(runningProcesses.size()) + " processes";
+	});
 
 	constructor.BindEventCallback("picker", &PickerAction);
 }

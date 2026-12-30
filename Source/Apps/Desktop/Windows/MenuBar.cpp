@@ -1,6 +1,9 @@
 #include "Apps/Desktop/Windows/MenuBar.hpp"
 
 #include "Core/Base/Logger.hpp"
+#include "Apps/Desktop/Interface.hpp"
+#include "Apps/Desktop/Localization.hpp"
+#include "Core/Base/TextHelpers.hpp"
 #include "Apps/Desktop/Automation.hpp"
 #include "Apps/Desktop/Session.hpp"
 #include "Apps/Desktop/Windows/DumpspaceAccess.hpp"
@@ -247,13 +250,30 @@ namespace
 		State::Model().DirtyAllVariables();
 	}
 
+	void SetLanguage(Rml::DataModelHandle model, Rml::Event&, const Rml::VariantList& arguments)
+	{
+		if (arguments.empty())
+			return;
+
+		const auto language = Localization::ParseLanguage(arguments[0].Get<Rml::String>(), Localization::CurrentLanguage());
+		if (language == Localization::CurrentLanguage())
+			return;
+
+		Localization::SetLanguage(language);
+		Settings::language = Localization::LanguageCode(language);
+		Settings::Save();
+
+		Interface::RequestReload();
+		model.DirtyAllVariables();
+	}
+
 	void ApplyMemoryProvider(Rml::DataModelHandle model, Rml::Event&, const Rml::VariantList&)
 	{
 		const auto endpoint = Rml::StringUtilities::StripWhitespace(memoryProviderDraft);
 
 		if (!MemoryProvider::Configure(endpoint))
 		{
-			State::ShowToast("Use host:port, such as 127.0.0.1:7878");
+			State::ShowToast("Use dll or host:port, such as 127.0.0.1:7878");
 			return;
 		}
 
@@ -261,7 +281,12 @@ namespace
 		memoryProviderDraft = endpoint;
 		Settings::Save();
 
-		State::ShowToast(endpoint.empty() ? "Memory access uses the operating system" : "Memory access uses " + endpoint);
+		if (endpoint.empty())
+			State::ShowToast("Memory access uses the operating system");
+		else if (TextHelpers::EqualsIgnoreCase(endpoint, "dll"))
+			State::ShowToast("Memory access uses the injected UEMenu DLL");
+		else
+			State::ShowToast("Memory access uses " + endpoint);
 
 		model.DirtyVariable("memory_provider_draft");
 		model.DirtyVariable("memory_provider_status");
@@ -350,6 +375,11 @@ void MenuBar::Bind(Rml::DataModelConstructor& constructor)
 {
 	constructor.Bind("open_menu", &openMenu);
 	constructor.Bind("light_theme", &Settings::lightTheme);
+
+	constructor.BindFunc("ui_language_is_english", [](Rml::Variant& value) { value = !Localization::IsChinese(); });
+	constructor.BindFunc("ui_language_is_chinese", [](Rml::Variant& value) { value = Localization::IsChinese(); });
+
+	constructor.BindEventCallback("set_language", &SetLanguage);
 	constructor.Bind("memory_provider_draft", &memoryProviderDraft);
 	constructor.Bind("export_size_asserts", &Settings::exportOptions.sizeAsserts);
 	constructor.Bind("export_offset_asserts", &Settings::exportOptions.offsetAsserts);
@@ -357,7 +387,15 @@ void MenuBar::Bind(Rml::DataModelConstructor& constructor)
 	constructor.Bind("export_offset_comments", &Settings::exportOptions.offsetComments);
 	constructor.Bind("export_function_comments", &Settings::exportOptions.functionComments);
 
-	constructor.BindFunc("memory_provider_status", [](Rml::Variant& value) { value = Settings::memoryProvider.empty() ? Rml::String("Using the operating system") : "Using " + Settings::memoryProvider; });
+	constructor.BindFunc("memory_provider_status", [](Rml::Variant& value)
+	{
+		if (Settings::memoryProvider.empty())
+			value = Rml::String(Localization::Tr("Using the operating system"));
+		else if (TextHelpers::EqualsIgnoreCase(Settings::memoryProvider, "dll"))
+			value = Rml::String(Localization::Tr("Using the injected UEMenu DLL"));
+		else
+			value = Rml::String(Localization::TranslateDynamic("Using " + Settings::memoryProvider));
+	});
 
 	constructor.BindEventCallback("apply_memory_provider", &ApplyMemoryProvider);
 

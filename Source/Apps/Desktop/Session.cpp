@@ -7,6 +7,7 @@
 #include "Core/Detection/OffsetFinder.hpp"
 #include "Core/Dump/PackageGenerator.hpp"
 #include "Core/Project/ProjectFile.hpp"
+#include "Core/System/MemoryProvider.hpp"
 
 #include <memory>
 #include <mutex>
@@ -64,10 +65,10 @@ Session::ConfigSource Session::LoadConfigFor(const Process& process)
 
 	if (!std::filesystem::exists(configPath, errorCode))
 	{
-		config = EngineConfig::Default(EngineVersion::UE4_27);
+		config = EngineConfig::Default(EngineVersion::UE5_06);
 		configSource = ConfigSource::Created;
 
-		Logger::Log(LogLevel::Info, "CONFIG", "No engine config for %s yet, starting from the 4.27 defaults", ExecutableStem(process).c_str());
+		Logger::Log(LogLevel::Info, "CONFIG", "No engine config for %s yet, starting from the 5.6 defaults", ExecutableStem(process).c_str());
 		return configSource;
 	}
 
@@ -75,7 +76,7 @@ Session::ConfigSource Session::LoadConfigFor(const Process& process)
 
 	if (!loaded)
 	{
-		config = EngineConfig::Default(EngineVersion::UE4_27);
+		config = EngineConfig::Default(EngineVersion::UE5_06);
 		configSource = ConfigSource::Unreadable;
 
 		Logger::Log(LogLevel::Error, "CONFIG", "%s", loaded.error().c_str());
@@ -87,6 +88,60 @@ Session::ConfigSource Session::LoadConfigFor(const Process& process)
 
 	Logger::Log(LogLevel::Info, "CONFIG", "Loaded %s", configPath.string().c_str());
 	return configSource;
+}
+
+bool Session::ImportProviderOffsets(std::string& error)
+{
+	if (!State::process)
+	{
+		error = "No process is attached.";
+		return false;
+	}
+
+	const auto offsets = State::process->FindOffsetsOnProvider();
+
+	if (!offsets)
+	{
+		error = "The injected UEMenu DLL hasn't returned its engine offsets yet.";
+		return false;
+	}
+
+	if (!offsets->engineVersion.empty())
+	{
+		if (const auto version = ParseEngineVersion(offsets->engineVersion))
+		{
+			config.version = *version;
+			config.versionFound = true;
+		}
+	}
+
+	bool foundGNames = false;
+	bool foundGObjects = false;
+
+	for (const auto& found : offsets->found)
+	{
+		const bool used = found.name == "GNames" || found.name == "GObjects" || found.name == "ProcessEvent" || found.name == "GWorld" || found.name == "GEngine" || found.name == "DrawTransition" || found.name == "WorldSignificanceManagers";
+
+		if (!used || found.rva == 0)
+			continue;
+
+		config.SetOffsetRva(found.name, found.rva, found.module);
+
+		if (found.name == "ProcessEvent")
+			config.processEventIndex = found.vtableIndex;
+
+		foundGNames = foundGNames || found.name == "GNames";
+		foundGObjects = foundGObjects || found.name == "GObjects";
+	}
+
+	if (!foundGNames || !foundGObjects)
+	{
+		error = "The injected UEMenu DLL hasn't resolved GNames and GObjects yet.";
+		return false;
+	}
+
+	config.detectionDone = false;
+	return true;
 }
 
 void Session::DetachProcess()
@@ -301,6 +356,16 @@ bool Session::CreateEngine(DumpProgress& jobProgress, std::string& error, const 
 	{
 		error = "No process is attached.";
 		return false;
+	}
+
+	if (MemoryProvider::IsInjectedDllMode())
+	{
+		std::string offsetsError;
+
+		if (ImportProviderOffsets(offsetsError))
+			Logger::Log(LogLevel::Info, "MEMORY", "Imported engine offsets from the injected UEMenu DLL");
+		else
+			Logger::Log(LogLevel::Warning, "MEMORY", "%s", offsetsError.c_str());
 	}
 
 	engine.reset();

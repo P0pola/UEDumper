@@ -38,6 +38,13 @@
 							<button data-class-pressed="light_theme" data-event-click="light_theme = true"><span class="icon icon-13">&#xf185;</span><span>Light</span></button>
 						</div>
 					</div>
+					<div class="settings-row">
+						<span class="settings-label">Language</span>
+						<div class="segmented">
+							<button data-class-pressed="ui_language_is_english" data-event-click="set_language('en')"><span>English</span></button>
+							<button data-class-pressed="ui_language_is_chinese" data-event-click="set_language('zh')"><span>中文</span></button>
+						</div>
+					</div>
 				</div>
 
 				<div class="settings-section">
@@ -80,10 +87,10 @@
 				</div>
 
 				<div class="settings-section">
-					<h3><span class="icon icon-13">&#xf2db;</span><span>Memory provider</span><span class="faint small">Your own server for reading game memory, e.g. a driver or DMA</span></h3>
+					<h3><span class="icon icon-13">&#xf2db;</span><span>Memory provider</span><span class="faint small">Your own server or the injected UEMenu DLL for reading game memory</span></h3>
 					<div class="settings-row">
 						<span class="settings-label">Address</span>
-						<input type="text" class="input mono settings-provider" placeholder="Empty uses the operating system" data-value="memory_provider_draft"/>
+						<input type="text" class="input mono settings-provider" placeholder="host:port or dll" data-value="memory_provider_draft"/>
 						<button class="button button-small" data-event-click="apply_memory_provider"><span>Apply</span></button>
 					</div>
 					<div class="settings-row"><span class="settings-label">Now</span><span class="mono faint">{{memory_provider_status}}</span></div>

@@ -9,6 +9,7 @@
 namespace Settings
 {
 	inline bool lightTheme = false;
+	inline std::string language = "zh";
 	inline bool showAllLogLevels = false;
 	inline bool mcpEnabled = false;
 	inline int mcpPort = 8765;

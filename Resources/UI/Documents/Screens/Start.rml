@@ -63,6 +63,11 @@
 								</div>
 							</div>
 							<div class="field-row" data-if="!process_found">
+								<button class="button button-primary" data-event-click="connect_injected_dll">
+									<span class="icon">&#xf0c1;</span><span>Connect injected DLL</span>
+								</button>
+							</div>
+							<div class="field-row" data-if="!process_found">
 								<input type="text" class="input" data-class-mono="process_mode == 'pid'" data-class-invalid="process_error != ''" data-attr-placeholder="process_placeholder" data-value="process_value"/>
 								<div class="segmented" data-if="process_mode == 'pid'">
 									<button data-class-pressed="process_hex" data-event-click="process_hex = true"><span>Hex</span></button>
@@ -76,7 +81,7 @@
 								</button>
 							</div>
 							<div class="status-line error" data-if="!process_found &amp;&amp; process_error != ''"><span>{{process_error}}</span></div>
-							<div class="status-line" data-if="!process_found &amp;&amp; process_error == ''"><span>The game has to be running.</span></div>
+							<div class="status-line" data-if="!process_found &amp;&amp; process_error == ''"><span>Connect the injected UEMenu DLL or pick a running game.</span></div>
 						</div>
 					</div>
 
@@ -100,6 +105,8 @@
 								<div class="fact"><span class="fact-label">Version</span><span class="mono">{{engine_version}}</span></div>
 								<div class="fact"><span class="fact-label">GObjects</span><span class="mono">{{config_gobjects_text}}</span></div>
 								<div class="fact"><span class="fact-label">GNames</span><span class="mono">{{config_gnames_text}}</span></div>
+								<div class="fact"><span class="fact-label">GWorld</span><span class="mono">{{config_gworld_text}}</span></div>
+								<div class="fact"><span class="fact-label">ProcessEvent</span><span class="mono">{{config_processevent_text}}</span></div>
 							</div>
 							<div class="status-line" data-if="!config_ready &amp;&amp; !config_unreadable"><span>No config for this game yet. Press Dump game to find the engine version and offsets automatically, get a config from Dumpspace, or set it up yourself.</span></div>
 							<div class="status-line error" data-if="config_unreadable"><span>The config of this game can't be read. The log says why. Fix the file and pick the game again, or press Set up to replace it.</span></div>

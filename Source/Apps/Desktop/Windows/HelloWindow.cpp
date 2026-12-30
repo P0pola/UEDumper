@@ -1,8 +1,11 @@
 #include "Apps/Desktop/Windows/HelloWindow.hpp"
 
 #include "Core/Base/Logger.hpp"
+#include "Apps/Desktop/Localization.hpp"
+#include "Core/System/MemoryProvider.hpp"
 #include "Apps/Desktop/Automation.hpp"
 #include "Apps/Desktop/Session.hpp"
+#include "Apps/Desktop/Settings.hpp"
 #include "Apps/Desktop/Workspace.hpp"
 #include "Apps/Desktop/State.hpp"
 #include "Apps/Desktop/Windows/DumpWindow.hpp"
@@ -45,7 +48,7 @@ namespace
 
 		if (name.find_first_of("<>:\"/\\|?*") != Rml::String::npos || name == "." || name == "..")
 		{
-			projectError = "Couldn't create the folder. The project may already exist, or the name isn't a valid folder name.";
+			projectError = Localization::TranslateDynamic("Couldn't create the folder. The project may already exist, or the name isn't a valid folder name.");
 			model.DirtyVariable("project_error");
 			return;
 		}
@@ -57,7 +60,7 @@ namespace
 
 		if (errorCode)
 		{
-			projectError = "Couldn't create the folder: " + errorCode.message();
+			projectError = Localization::TranslateDynamic("Couldn't create the folder: " + errorCode.message());
 			model.DirtyVariable("project_error");
 			return;
 		}
@@ -106,13 +109,13 @@ namespace
 
 		if (value.empty())
 		{
-			processError = useProcessId ? "Enter a process ID." : "Enter the name of the game executable.";
+			processError = Localization::TranslateDynamic(useProcessId ? "Enter a process ID." : "Enter the name of the game executable.");
 			return;
 		}
 
 		if (useProcessId && !IsDigitString(value, processIdInHex))
 		{
-			processError = processIdInHex ? "Use hexadecimal digits only." : "Use decimal digits only.";
+			processError = Localization::TranslateDynamic(processIdInHex ? "Use hexadecimal digits only." : "Use decimal digits only.");
 			return;
 		}
 
@@ -124,7 +127,7 @@ namespace
 
 			if (error != std::errc())
 			{
-				processError = "That process ID is too large.";
+				processError = Localization::TranslateDynamic("That process ID is too large.");
 				return;
 			}
 		}
@@ -134,7 +137,7 @@ namespace
 
 			if (!processId)
 			{
-				processError = "No running process is called " + value + ".";
+				processError = Localization::TranslateDynamic("No running process is called " + value + ".");
 				return;
 			}
 		}
@@ -159,6 +162,45 @@ namespace
 		model.DirtyAllVariables();
 
 		Logger::Log(LogLevel::Info, "MEMORY", "Detached from the game");
+	}
+
+	void ConnectInjectedDll(Rml::DataModelHandle model, Rml::Event&, const Rml::VariantList&)
+	{
+		if (Session::IsBusy() || EngineConfigDialog::IsFinding())
+		{
+			State::ShowToast("Wait for the running task to finish");
+			return;
+		}
+
+		if (Automation::RefuseWhileToolRuns())
+			return;
+
+		processError.clear();
+		model.DirtyVariable("process_error");
+
+		const auto previousProvider = Settings::memoryProvider;
+
+		if (!MemoryProvider::Configure("dll"))
+		{
+			processError = Localization::TranslateDynamic("The injected DLL provider isn't available on this platform.");
+			model.DirtyVariable("process_error");
+			return;
+		}
+
+		const auto processes = Process::List();
+
+		if (processes.empty())
+		{
+			MemoryProvider::Configure(previousProvider);
+			processError = Localization::TranslateDynamic("No game with an injected UEMenu DLL was found.");
+			model.DirtyVariable("process_error");
+			return;
+		}
+
+		Settings::memoryProvider = "dll";
+		Settings::Save();
+
+		HelloWindow::AttachProcess(processes.front().processId);
 	}
 
 	void StartDump(Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&)
@@ -199,6 +241,7 @@ void HelloWindow::Bind(Rml::DataModelConstructor& constructor)
 	constructor.BindEventCallback("create_project", &CreateProject);
 	constructor.BindEventCallback("change_project", &ChangeProject);
 	constructor.BindEventCallback("find_process", &FindProcess);
+	constructor.BindEventCallback("connect_injected_dll", &ConnectInjectedDll);
 	constructor.BindEventCallback("change_process", &ChangeProcess);
 	constructor.BindEventCallback("start_dump", &StartDump);
 }
@@ -230,7 +273,7 @@ void HelloWindow::AttachProcess(const uint32_t processId)
 
 	if (!attached)
 	{
-		processError = Process::Describe(attached.error());
+		processError = Localization::TranslateDynamic(Process::Describe(attached.error()));
 		State::Model().DirtyVariable("process_error");
 
 		Logger::Log(LogLevel::Error, "MEMORY", "Couldn't attach to PID %u: %s", processId, processError.c_str());
@@ -241,6 +284,16 @@ void HelloWindow::AttachProcess(const uint32_t processId)
 	State::process = std::move(*attached);
 
 	Session::LoadConfigFor(*State::process);
+
+	if (MemoryProvider::IsInjectedDllMode())
+	{
+		std::string offsetsError;
+
+		if (Session::ImportProviderOffsets(offsetsError))
+			Logger::Log(LogLevel::Info, "MEMORY", "Imported engine offsets from the injected UEMenu DLL");
+		else
+			Logger::Log(LogLevel::Warning, "MEMORY", "%s", offsetsError.c_str());
+	}
 
 	State::Model().DirtyAllVariables();
 

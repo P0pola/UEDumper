@@ -14,6 +14,8 @@ namespace Interface
 
 	void Render();
 
+	void RequestReload();
+
 	void Shutdown();
 
 	Rml::Context* GetContext();

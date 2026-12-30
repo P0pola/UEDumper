@@ -49,7 +49,7 @@ The dumper itself lives in `Source/Core`, built as the static library `uedumper_
 | `Source/Script/Export` | `CppExporter` (type checks a script against the dump and writes MDK or internal SDK C++) and `DecryptionExporter` (describes the engine's hooks to `DecryptionTranslator`) |
 | `Source/Script/Repair` | `DumpRepair` (sets the engine up in steps, and describes, tests and applies fixes) |
 | `Source/Mcp` | `McpServer` (JSON-RPC over HTTP, tool registry, main-thread queue) and `McpTools`, `RepairTools` and `CodeTools` (the tools in [Mcp.md](Mcp.md)) |
-| `Source/Apps/Desktop` | The RmlUi app, built as `UEDumper`: `Main.cpp`, `Interface.*`, `State.*`, `Session.*` (engine config, engine, database and background jobs), `Workspace.*` (the view of the dumped packages), `Settings.*`, `Automation.*` (script engine and MCP server) |
+| `Source/Apps/Desktop` | The RmlUi app, built as `ntedumper` (CMake target `UEDumper`): `Main.cpp`, `Interface.*`, `Localization.*`, `State.*`, `Session.*` (engine config, engine, database and background jobs), `Workspace.*` (the view of the dumped packages), `Settings.*`, `Automation.*` (script engine and MCP server) |
 | `Source/Apps/Cli` | The command line tool, built as `UEDumperCLI` |
 | `Source/Apps/Desktop/Platform` | SDL3 window, OpenGL 3 context and the RmlUi system and render interfaces |
 | `Source/Apps/Desktop/Windows` | One file per part of the screen: `MenuBar`, `HelloWindow`, `DumpWindow`, `EditorWindow`, `LiveWindow`, `Palette`, `ProcessPicker`, `ProjectPicker`, `EngineConfigDialog`, `DumpspaceUploadDialog`, `LogWindow` |
@@ -67,7 +67,8 @@ Desktop-only assets stay in `Resources`:
 
 | Folder | Contents |
 |---|---|
-| `Resources/UI/Documents` | RML markup: `Main.rml` with `Parts`, `Screens` and `Dialogs` |
+| `Resources/UI/Documents` | RML markup: `Main.rml` with `Parts`, `Screens` and `Dialogs`
+| `Resources/UI/Localization` | Runtime translation tables; `zh.toml` keeps the English RML and C++ text as the source of truth |
 | `Resources/UI/Styles` | RCSS: `Theme` (colour variables per theme), `Base`, `Controls`, `Shell`, `Screens`, `Editor`, `Live`, `Dialogs` |
 | `Resources/UI/Fonts` | Inter and JetBrains Mono for text, Font Awesome Solid for icons |
 | `Resources/MDK` | The MDK project template (library, test program, CMake files and build scripts), copied from MDK-Lib and built into the executable |

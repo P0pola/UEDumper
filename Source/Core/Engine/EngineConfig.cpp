@@ -145,7 +145,7 @@ namespace
 		const bool autoVersion = versionText == "Auto";
 		const bool hasBaseLayout = autoVersion && !engine["DetectedVersion"] && engine["BaseLayout"];
 		const auto versionKey = hasBaseLayout ? "BaseLayout" : "DetectedVersion";
-		const auto version = ParseEngineVersion(autoVersion ? engine[versionKey].value_or(std::string("4.27")) : versionText);
+		const auto version = ParseEngineVersion(autoVersion ? engine[versionKey].value_or(std::string("5.6")) : versionText);
 
 		if (!version)
 			return std::unexpected(std::format("Engine.Version \"{}\" has to be \"Auto\" or a supported version (4.0 to 6.0)", versionText));

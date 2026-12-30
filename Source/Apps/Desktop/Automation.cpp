@@ -1,4 +1,5 @@
 #include "Apps/Desktop/Automation.hpp"
+#include "Apps/Desktop/Localization.hpp"
 
 #include "Apps/Desktop/Platform/Window.hpp"
 #include "Apps/Desktop/Session.hpp"
@@ -219,7 +220,7 @@ namespace
 		if (Settings::mcpPort < minimumPort || Settings::mcpPort > maximumPort)
 		{
 			mcpServer->Stop();
-			mcpError = std::format("The port has to be between {} and {}.", minimumPort, maximumPort);
+			mcpError = Localization::IsChinese() ? std::format("端口必须介于 {} 和 {} 之间。", minimumPort, maximumPort) : std::format("The port has to be between {} and {}.", minimumPort, maximumPort);
 			return;
 		}
 
@@ -229,7 +230,7 @@ namespace
 			return;
 
 		if (!mcpServer->Start(port))
-			mcpError = std::format("Couldn't listen on port {}. Another program may be using it.", port);
+			mcpError = Localization::IsChinese() ? std::format("无法监听端口 {}。可能被其他程序占用。", port) : std::format("Couldn't listen on port {}. Another program may be using it.", port);
 	}
 
 	void DirtyMcpStatus()
@@ -389,9 +390,9 @@ void Automation::Bind(Rml::DataModelConstructor& constructor)
 		if (!mcpError.empty())
 			value = mcpError;
 		else if (mcpServer && mcpServer->IsRunning())
-			value = "Listening on " + McpAddress();
+			value = Rml::String(Localization::TranslateDynamic("Listening on " + McpAddress()));
 		else
-			value = Rml::String("Off");
+			value = Rml::String(Localization::Tr("Off"));
 	});
 
 	constructor.BindEventCallback("copy_mcp_address", [](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&) { State::CopyText(McpAddress(), "Copied the MCP address"); });
