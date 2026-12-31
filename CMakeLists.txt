@@ -214,4 +214,6 @@ set_target_properties(UEDumper UEDumperCLI PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "${UEDUMPER_OUTPUT_DIRECTORY}"
 )
 
+set_target_properties(UEDumper PROPERTIES OUTPUT_NAME "ntedumper")
+
 set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" PROPERTY VS_STARTUP_PROJECT UEDumper)

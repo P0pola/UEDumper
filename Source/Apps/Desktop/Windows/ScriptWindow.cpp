@@ -1,6 +1,7 @@
 #include "Apps/Desktop/Windows/ScriptWindow.hpp"
 
 #include "Apps/Desktop/Interface.hpp"
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/LuaText.hpp"
 #include "Apps/Desktop/State.hpp"
 #include "Apps/Desktop/UiFiles.hpp"
@@ -210,6 +211,7 @@ namespace
 
 	Rml::String nameDraft;
 	Rml::String statusText;
+	std::uint64_t shownLanguageRevision = 0;
 	bool deleteArmed = false;
 	bool stopping = false;
 	std::optional<int> pendingCursor;
@@ -448,7 +450,7 @@ namespace
 		const bool isModified = document && document->text != document->savedText;
 		const bool isUsed = !usedDecryption.empty() && name == usedDecryption;
 
-		rows.push_back({ name, LabelOf(name), IsDecryption(name) ? "decryption" : "script", isModified ? "Not saved" : isUsed ? "In use" : "", name == selectedName });
+		rows.push_back({ name, LabelOf(name), IsDecryption(name) ? "decryption" : "script", isModified ? Localization::Tr("Not saved") : isUsed ? Localization::Tr("In use") : "", name == selectedName });
 	}
 
 	void AddExampleRows(std::vector<FileRow>& rows, int& hiddenCount)
@@ -1400,7 +1402,7 @@ namespace
 			AddOutput(result.output, false);
 
 		if (!result.returnValue.empty())
-			AddOutput("Returned: " + result.returnValue, false);
+			AddOutput(Localization::IsChinese() ? "返回值：" + result.returnValue : "Returned: " + result.returnValue, false);
 
 		if (!result.succeeded && !result.stopped)
 		{
@@ -1412,7 +1414,7 @@ namespace
 			linesChanged = true;
 		}
 
-		SetStatus(std::format("{} {} {:.2f} s", LabelOf(name), result.stopped ? "stopped after" : result.succeeded ? "finished in" : "failed after", seconds));
+		SetStatus(Localization::IsChinese() ? std::format("{} {} {:.2f} 秒", LabelOf(name), result.stopped ? "已停止" : result.succeeded ? "已完成" : "失败", seconds) : std::format("{} {} {:.2f} s", LabelOf(name), result.stopped ? "stopped after" : result.succeeded ? "finished in" : "failed after", seconds));
 
 		State::Dirty("script_running");
 		State::Dirty("script_stopping");
@@ -1436,7 +1438,7 @@ namespace
 		}
 
 		if (droppedLines > 0)
-			AddOutput(std::format("... {} lines were printed too fast to show", droppedLines), true);
+			AddOutput(Localization::IsChinese() ? std::format("……有 {} 行输出过快，未能显示", droppedLines) : std::format("... {} lines were printed too fast to show", droppedLines), true);
 
 		for (const auto& line : lines)
 			AddOutput(line, false);
@@ -1449,7 +1451,7 @@ namespace
 
 		const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - scriptRun->startTime).count();
 		const auto activity = scriptRun->task.activity ? scriptRun->task.activity() : std::string();
-		const auto text = activity.empty() ? LabelOf(scriptRun->name) + " is running" : activity;
+		const auto text = activity.empty() ? (Localization::IsChinese() ? LabelOf(scriptRun->name) + " 正在运行" : LabelOf(scriptRun->name) + " is running") : activity;
 
 		SetStatus(std::format("{}, {}:{:02}", text, seconds / 60, seconds % 60));
 	}
@@ -1762,7 +1764,7 @@ void ScriptWindow::Bind(Rml::DataModelConstructor& constructor)
 	constructor.Bind("script_suggestions", &suggestionRows);
 	constructor.Bind("script_suggestions_top", &suggestionsTop);
 	constructor.Bind("script_suggestions_left", &suggestionsLeft);
-	constructor.BindFunc("script_suggestion_position", [](Rml::Variant& value) { value = std::format("{} of {}", selectedSuggestion + 1, suggestions.size()); });
+	constructor.BindFunc("script_suggestion_position", [](Rml::Variant& value) { value = Localization::IsChinese() ? std::format("{} / {}", selectedSuggestion + 1, suggestions.size()) : std::format("{} of {}", selectedSuggestion + 1, suggestions.size()); });
 
 	constructor.Bind("script_files", &fileRows);
 	constructor.Bind("script_lines", &lineRows);
@@ -1793,6 +1795,12 @@ void ScriptWindow::Update()
 
 	if (State::screen != "scripts")
 		return;
+
+	if (shownLanguageRevision != Localization::Revision())
+	{
+		shownLanguageRevision = Localization::Revision();
+		RefreshFiles();
+	}
 
 	ReadEditor();
 	CheckFiles();

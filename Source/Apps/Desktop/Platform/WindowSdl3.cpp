@@ -154,7 +154,7 @@ bool Window::Create(const char* title, const int width, const int height)
 	SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
 	SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 
-	SDL_SetAppMetadata("UEDumper", "2.0.0", "com.spuckwaffel.uedumper");
+	SDL_SetAppMetadata("ntedumper", "2.0.0", "com.spuckwaffel.uedumper");
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
 	{

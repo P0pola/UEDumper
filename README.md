@@ -126,13 +126,13 @@
 <li><em>Scripts</em> in the title bar is an editor that runs Lua scripts against the game, with its objects typed by the dump. A script can run until you stop it, and can be exported to C++ for the MDK and the internal SDK. See <a href="Docs/Lua.md">Docs/Lua.md</a>.</li>
 <li><code>UEDumperCLI</code> runs the same dump and generators without the interface. See <a href="Docs/CommandLine.md">Docs/CommandLine.md</a>.</li>
 <li><em>Help &rarr; About &amp; settings &rarr; MCP server</em> starts a local MCP server, so tools like Claude Code can inspect and dump the game. See <a href="Docs/Mcp.md">Docs/Mcp.md</a>.</li>
-<li><em>Help &rarr; About &amp; settings &rarr; Memory provider</em> sends every memory read and write to your own local server, so a driver or DMA card can do the reading. See <a href="Docs/MemoryProvider.md">Docs/MemoryProvider.md</a>.</li>
+<li><em>Help &rarr; About &amp; settings &rarr; Memory provider</em> sends every memory read and write to your own local server, so a driver or DMA card can do the reading. Enter <code>dll</code> or press <strong>Connect injected DLL</strong> on the start screen to use the injected UEMenu DLL and its reported offsets. See <a href="Docs/MemoryProvider.md">Docs/MemoryProvider.md</a>.</li>
 </ul>
 </li>
 <li>Settings
 <ul>
 <li><em>Help &rarr; About &amp; settings &rarr; SDK and MDK</em> turns the <code>static_assert</code> checks and the comments in generated files on or off.</li>
-<li>The theme, the log level, the MCP server and the SDK and MDK settings are saved to <code>UEDumper.toml</code> next to the executable whenever they change.</li>
+<li>The theme, interface language, log level, MCP server and SDK and MDK settings are saved to <code>UEDumper.toml</code> next to the executable whenever they change.</li>
 <li><strong>F8</strong> toggles the RmlUi debugger.</li>
 </ul>
 </li>

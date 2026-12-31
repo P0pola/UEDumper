@@ -7,7 +7,8 @@ The provider handles process listing, attaching, module and region lists, reads 
 ## Turning it on
 
 - **Desktop app:** Help → About & settings → Memory provider, enter `host:port` (for example `127.0.0.1:7878`) and press Apply. It is saved in `UEDumper.toml` under `[Memory] Provider` and used from then on, including the process list. Leave it empty and press Apply to use the operating system again. A game that is already attached keeps the memory access it was attached with.
-- **CLI:** add `--memory-provider 127.0.0.1:7878` to any command that attaches to a game.
+- **Injected UEMenu DLL:** inject `UEMenu.dll` into the game, then press **Connect injected DLL** on the start screen. This selects the `dll` provider, discovers the DLL's local named pipe, attaches to its process, and imports `GNames`, `GObjects`, `GWorld` and `ProcessEvent` from the DLL. No process picker or engine offset entry is needed.
+- **CLI:** add `--memory-provider 127.0.0.1:7878` to any command that attaches to a game, or `--memory-provider dll` to use an injected UEMenu DLL.
 
 UEDumper connects when it first needs the process list or attaches. If the connection drops, the next request reconnects and attaches to the same process ID again.
 
@@ -28,6 +29,9 @@ The Releases page has two providers for Windows as separate downloads, each with
 - UEDumper caches 4 KB pages for 100 ms, so most small reads never reach the provider. While it searches for offsets or dumps, it keeps the pages until it is done and reads the 64 KB block around a missing page.
 - If writing is unsafe or unwanted, leave the Write capability off: the live editor then shows values but can't change them.
 - If you can't get an image size, return `0` from Attach and UEDumper reads it from the PE header.
+
+## Injected UEMenu DLL
+`--memory-provider dll` and the **Connect injected DLL** button connect to a named pipe created by the injected `UEMenu.dll`. The DLL exposes the same provider protocol over that pipe and only reports its own process. Its **Find offsets** response carries the RVAs resolved inside the DLL, including the UObject `ProcessEvent` vtable index, so UEDumper does not search for them again.
 
 ## Protocol
 

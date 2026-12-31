@@ -21,6 +21,16 @@ struct ProviderAttachment
 	Module mainModule;
 };
 
+struct MemoryProviderStatus
+{
+	bool configured = false;
+	bool injectedDll = false;
+	std::string endpoint;
+	bool connected = false;
+	uint32_t capabilities = 0;
+	uint32_t attachedProcessId = 0;
+};
+
 class MemoryProvider
 {
 public:
@@ -28,7 +38,13 @@ public:
 
 	[[nodiscard]] static std::shared_ptr<MemoryProvider> Active();
 
+	[[nodiscard]] static MemoryProviderStatus ActiveStatus();
+
+	[[nodiscard]] static bool IsInjectedDllMode();
+
 	MemoryProvider(std::string host, uint16_t port);
+
+	explicit MemoryProvider(bool injectedDll);
 
 	MemoryProvider(const MemoryProvider&) = delete;
 
@@ -80,6 +96,8 @@ private:
 
 	bool Connect();
 
+	bool ConnectInjectedDll();
+
 	void Disconnect();
 
 	std::optional<Response> Exchange(uint8_t opcode, const std::vector<std::byte>& body);
@@ -98,6 +116,7 @@ private:
 
 	std::string host;
 	uint16_t port = 0;
+	bool injectedDll = false;
 	intptr_t socketHandle = -1;
 	uint32_t capabilities = 0;
 	uint32_t attachedProcessId = 0;

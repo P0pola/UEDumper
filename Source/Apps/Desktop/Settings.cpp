@@ -37,6 +37,7 @@ void Settings::Load(const std::filesystem::path& path)
 	const auto& table = parsed.table();
 
 	lightTheme = table["Interface"]["Theme"].value_or(std::string("dark")) == "light";
+	language = table["Interface"]["Language"].value_or(std::string("zh"));
 	showAllLogLevels = table["Interface"]["LogLevel"].value_or(std::string("normal")) == "all";
 	mcpEnabled = table["Mcp"]["Enabled"].value_or(false);
 	memoryProvider = table["Memory"]["Provider"].value_or(std::string());
@@ -69,7 +70,7 @@ void Settings::Save()
 		return;
 
 	const toml::table table{
-		{ "Interface", toml::table{ { "Theme", lightTheme ? "light" : "dark" }, { "LogLevel", showAllLogLevels ? "all" : "normal" } } },
+		{ "Interface", toml::table{ { "Theme", lightTheme ? "light" : "dark" }, { "Language", language }, { "LogLevel", showAllLogLevels ? "all" : "normal" } } },
 		{ "Mcp", toml::table{ { "Enabled", mcpEnabled }, { "Port", mcpPort } } },
 		{ "Memory", toml::table{ { "Provider", memoryProvider } } },
 		{ "Dumpspace", toml::table{ { "Uploader", dumpspaceUploader }, { "AllowUploads", dumpspaceUploads }, { "AllowConfigDownloads", dumpspaceDownloads } } },

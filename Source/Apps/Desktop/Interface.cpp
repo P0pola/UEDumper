@@ -1,6 +1,7 @@
 #include "Apps/Desktop/Interface.hpp"
 
 #include "Core/Base/Logger.hpp"
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Automation.hpp"
 #include "Apps/Desktop/Platform/Window.hpp"
 #include "Apps/Desktop/Session.hpp"
@@ -28,9 +29,12 @@
 #include <RmlUi/Debugger.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <unordered_map>
 
@@ -41,6 +45,7 @@ namespace
 	bool initialised = false;
 
 	bool debuggerInitialised = false;
+	bool reloadRequested = false;
 
 	Rml::Context* context = nullptr;
 	Rml::ElementDocument* document = nullptr;
@@ -150,12 +155,32 @@ namespace
 	public:
 		Rml::FileHandle Open(const Rml::String& path) override
 		{
-			const auto* file = UiFiles::Find(path);
-			if (!file)
-				return {};
+			OpenFile openFile;
+
+			if (const auto* file = UiFiles::Find(path))
+			{
+				openFile.data = file->contents.data();
+				openFile.size = file->contents.size();
+			}
+			else
+			{
+				std::error_code errorCode;
+				const std::filesystem::path filePath(path);
+
+				if (!std::filesystem::is_regular_file(filePath, errorCode))
+					return {};
+
+				std::ifstream stream(filePath, std::ios::binary);
+				if (!stream)
+					return {};
+
+				openFile.owned.assign(std::istreambuf_iterator<char>(stream), {});
+				openFile.data = openFile.owned.data();
+				openFile.size = openFile.owned.size();
+			}
 
 			const auto handle = nextHandle++;
-			openFiles.emplace(handle, OpenFile{ file->contents, 0 });
+			openFiles.emplace(handle, std::move(openFile));
 
 			return handle;
 		}
@@ -165,9 +190,9 @@ namespace
 		size_t Read(void* buffer, const size_t size, const Rml::FileHandle handle) override
 		{
 			auto& openFile = openFiles.at(handle);
-			const size_t readSize = std::min(size, openFile.contents.size() - openFile.position);
+			const size_t readSize = std::min(size, openFile.size - openFile.position);
 
-			std::memcpy(buffer, openFile.contents.data() + openFile.position, readSize);
+			std::memcpy(buffer, openFile.data + openFile.position, readSize);
 			openFile.position += readSize;
 
 			return readSize;
@@ -177,10 +202,10 @@ namespace
 		{
 			auto& openFile = openFiles.at(handle);
 
-			const auto base = origin == SEEK_SET ? 0 : origin == SEEK_CUR ? static_cast<long>(openFile.position) : static_cast<long>(openFile.contents.size());
+			const auto base = origin == SEEK_SET ? 0 : origin == SEEK_CUR ? static_cast<long>(openFile.position) : static_cast<long>(openFile.size);
 			const auto position = base + offset;
 
-			if (position < 0 || position > static_cast<long>(openFile.contents.size()))
+			if (position < 0 || position > static_cast<long>(openFile.size))
 				return false;
 
 			openFile.position = static_cast<size_t>(position);
@@ -189,12 +214,14 @@ namespace
 
 		size_t Tell(const Rml::FileHandle handle) override { return openFiles.at(handle).position; }
 
-		size_t Length(const Rml::FileHandle handle) override { return openFiles.at(handle).contents.size(); }
+		size_t Length(const Rml::FileHandle handle) override { return openFiles.at(handle).size; }
 
 	private:
 		struct OpenFile
 		{
-			std::string_view contents;
+			std::vector<char> owned;
+			const char* data = nullptr;
+			size_t size = 0;
 			size_t position = 0;
 		};
 
@@ -222,7 +249,35 @@ namespace
 				Logger::Log(LogLevel::Warning, "INTERFACE", "Could not load font %s", path.c_str());
 		}
 
-		return loadedCount > 0;
+		if (loadedCount == 0)
+			return false;
+
+		constexpr std::array<const char*, 8> cjkFonts{
+			"C:/Windows/Fonts/msyh.ttc",
+			"C:/Windows/Fonts/simhei.ttf",
+			"C:/Windows/Fonts/Deng.ttf",
+			"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+			"/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+			"/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+			"/usr/share/fonts/truetype/arphic/uming.ttc",
+			"/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+		};
+
+		for (const char* path : cjkFonts)
+		{
+			std::error_code errorCode;
+			if (!std::filesystem::is_regular_file(path, errorCode))
+				continue;
+
+			if (!Rml::LoadFontFace(path, true))
+				continue;
+
+			Logger::Log(LogLevel::Info, "INTERFACE", "Loaded the CJK fallback font %s", path);
+			return true;
+		}
+
+		Logger::Log(LogLevel::Warning, "INTERFACE", "No CJK fallback font was found; Chinese text may not render");
+		return true;
 	}
 
 	std::optional<std::string> ReadMarkup(const std::filesystem::path& path, const int depth)
@@ -302,9 +357,44 @@ namespace
 		return true;
 	}
 
+	bool LoadDocument()
+	{
+		const std::filesystem::path documentPath = "Documents/Main.rml";
+		const auto markup = ReadMarkup(documentPath, 0);
+
+		if (!markup)
+			return false;
+
+		const auto localizedMarkup = Localization::TranslateMarkup(*markup);
+		document = context->LoadDocumentFromMemory(localizedMarkup, documentPath.generic_string());
+
+		if (!document)
+			return false;
+
+		document->AddEventListener(Rml::EventId::Click, &documentListener);
+		document->AddEventListener(Rml::EventId::Keydown, &documentListener, true);
+		document->AddEventListener(Rml::EventId::Drag, &documentListener);
+
+		document->Show();
+		focusedDialog.clear();
+		return true;
+	}
+
+	void UnloadDocument()
+	{
+		if (!document)
+			return;
+
+		document->RemoveEventListener(Rml::EventId::Click, &documentListener);
+		document->RemoveEventListener(Rml::EventId::Keydown, &documentListener, true);
+		document->RemoveEventListener(Rml::EventId::Drag, &documentListener);
+		document->Close();
+		document = nullptr;
+	}
+
 	void FocusDialogInput()
 	{
-		if (State::dialog == focusedDialog)
+		if (!document || State::dialog == focusedDialog)
 			return;
 
 		focusedDialog = State::dialog;
@@ -358,23 +448,11 @@ bool Interface::Initialize()
 		return false;
 	}
 
-	const std::filesystem::path documentPath = "Documents/Main.rml";
-	const auto markup = ReadMarkup(documentPath, 0);
-
-	if (markup)
-		document = context->LoadDocumentFromMemory(*markup, documentPath.generic_string());
-
-	if (!document)
+	if (!LoadDocument())
 	{
-		Logger::Log(LogLevel::Error, "INTERFACE", "Could not load %s", documentPath.generic_string().c_str());
+		Logger::Log(LogLevel::Error, "INTERFACE", "Could not load Documents/Main.rml");
 		return false;
 	}
-
-	document->AddEventListener(Rml::EventId::Click, &documentListener);
-	document->AddEventListener(Rml::EventId::Keydown, &documentListener, true);
-	document->AddEventListener(Rml::EventId::Drag, &documentListener);
-
-	document->Show();
 
 	Logger::Log(LogLevel::Info, "INTERFACE", "Loaded the interface with RmlUi %s", Rml::GetVersion().c_str());
 	return true;
@@ -382,6 +460,17 @@ bool Interface::Initialize()
 
 void Interface::Update()
 {
+	if (reloadRequested)
+	{
+		reloadRequested = false;
+		UnloadDocument();
+
+		if (!LoadDocument())
+			Logger::Log(LogLevel::Error, "INTERFACE", "Could not reload the interface after changing the language");
+
+		context->Update();
+	}
+
 	Session::Update();
 
 	State::Update();
@@ -415,16 +504,17 @@ void Interface::Render()
 	context->Render();
 }
 
+void Interface::RequestReload()
+{
+	reloadRequested = true;
+}
+
 void Interface::Shutdown()
 {
 	Session::Shutdown();
 
-	if (document)
-	{
-		document->RemoveEventListener(Rml::EventId::Click, &documentListener);
-		document->RemoveEventListener(Rml::EventId::Keydown, &documentListener, true);
-		document->RemoveEventListener(Rml::EventId::Drag, &documentListener);
-	}
+	UnloadDocument();
+	reloadRequested = false;
 
 	if (initialised)
 		Rml::Shutdown();

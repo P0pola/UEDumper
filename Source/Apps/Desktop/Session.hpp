@@ -32,6 +32,8 @@ namespace Session
 
 	ConfigSource LoadConfigFor(const Process& process);
 
+	bool ImportProviderOffsets(std::string& error);
+
 	void DetachProcess();
 
 	[[nodiscard]] ConfigSource GetConfigSource();

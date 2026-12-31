@@ -11,6 +11,7 @@
 #include "Apps/Desktop/State.hpp"
 #include "Apps/Desktop/VirtualList.hpp"
 #include "Apps/Desktop/Interface.hpp"
+#include "Apps/Desktop/Localization.hpp"
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Context.h>
@@ -110,6 +111,7 @@ namespace
 	struct EntryView
 	{
 		Rml::String kind;
+		Rml::String kindLabel;
 		bool standalone = false;
 		Rml::String title;
 		Rml::String openName;
@@ -202,6 +204,7 @@ namespace
 	std::vector<EntryView> entries;
 	std::vector<float> entryHeights;
 	std::string entriesKey;
+	std::uint64_t shownLanguageRevision = 0;
 	size_t firstEntry = 0;
 	size_t lastEntry = 0;
 	bool entriesChanged = false;
@@ -240,15 +243,23 @@ namespace
 	Rml::String KindLabel(const std::string& kind)
 	{
 		if (kind == "classes")
-			return "Classes";
+			return Localization::Tr("Classes");
 
 		if (kind == "structs")
-			return "Structs";
+			return Localization::Tr("Structs");
 
 		if (kind == "functions")
-			return "Functions";
+			return Localization::Tr("Functions");
 
-		return "Enums";
+		return Localization::Tr("Enums");
+	}
+
+	Rml::String AllKindLabel(const std::string& kind)
+	{
+		if (Localization::IsChinese())
+			return "全部" + KindLabel(kind);
+
+		return "All " + TextHelpers::Lowercase(KindLabel(kind));
 	}
 
 	Tab* ActiveTab()
@@ -328,7 +339,7 @@ namespace
 
 	DetailView Detail(const Rml::String& label, const Rml::String& value, const Rml::String& copyValue = {}, const Rml::String& copyToast = {})
 	{
-		return { .label = label, .value = value, .note = {}, .copyValue = copyValue, .copyToast = copyToast };
+		return { .label = Localization::TranslateDynamic(label), .value = value, .note = {}, .copyValue = copyValue, .copyToast = Localization::TranslateDynamic(copyToast) };
 	}
 
 	constexpr size_t listRowLimit = 50;
@@ -340,6 +351,7 @@ namespace
 
 		EntryView view{
 			.kind = structEntry.isClass ? "class" : "struct",
+			.kindLabel = Localization::TranslateDynamic(structEntry.isClass ? "class" : "struct"),
 			.standalone = standalone,
 			.title = structEntry.name,
 			.openName = structEntry.name,
@@ -365,7 +377,7 @@ namespace
 
 			view.hasLayout = true;
 			view.inheritedWidth = std::format("{:.3f}%", inherited / size * 100.0);
-			view.inheritedLabel = inherited ? "inherited to " + Workspace::ShortHex(inherited) : "";
+			view.inheritedLabel = inherited ? (Localization::IsChinese() ? "继承至 " + Workspace::ShortHex(inherited) : "inherited to " + Workspace::ShortHex(inherited)) : "";
 			view.sizeLabel = Workspace::ShortHex(structEntry.size);
 
 			for (const auto& member : structEntry.members)
@@ -406,16 +418,28 @@ namespace
 		}
 
 		if (shownMembers < structEntry.members.size())
-			view.moreText = std::format("Show all {} members", structEntry.members.size());
+			view.moreText = Localization::IsChinese() ? std::format("显示全部 {} 个成员", structEntry.members.size()) : std::format("Show all {} members", structEntry.members.size());
 
 		if (structEntry.members.empty())
 		{
-			view.emptyText = "No members of its own";
+			if (Localization::IsChinese())
+			{
+				view.emptyText = "没有自身成员";
 
-			if (inherited)
-				view.emptyText += ". Everything up to " + Workspace::ShortHex(inherited) + " comes from " + structEntry.superName;
+				if (inherited)
+					view.emptyText += "。直到 " + Workspace::ShortHex(inherited) + " 的内容均来自 " + structEntry.superName;
 
-			view.emptyText += ".";
+				view.emptyText += "。";
+			}
+			else
+			{
+				view.emptyText = "No members of its own";
+
+				if (inherited)
+					view.emptyText += ". Everything up to " + Workspace::ShortHex(inherited) + " comes from " + structEntry.superName;
+
+				view.emptyText += ".";
+			}
 		}
 
 		return view;
@@ -425,6 +449,7 @@ namespace
 	{
 		EntryView view{
 			.kind = "enum",
+			.kindLabel = Localization::TranslateDynamic("enum"),
 			.standalone = standalone,
 			.title = enumEntry.name,
 			.openName = enumEntry.name,
@@ -448,7 +473,7 @@ namespace
 		}
 
 		if (shownItems < enumEntry.items.size())
-			view.moreText = std::format("Show all {} items", enumEntry.items.size());
+			view.moreText = Localization::IsChinese() ? std::format("显示全部 {} 项", enumEntry.items.size()) : std::format("Show all {} items", enumEntry.items.size());
 
 		return view;
 	}
@@ -512,6 +537,7 @@ namespace
 	{
 		EntryView view{
 			.kind = "function",
+			.kindLabel = Localization::TranslateDynamic("function"),
 			.standalone = standalone,
 			.title = functionEntry.owner + "::" + functionEntry.name,
 			.openName = functionEntry.key,
@@ -561,7 +587,7 @@ namespace
 			packageRows.push_back({ packageEntry.name, static_cast<int>(packageEntry.ItemCount()), tab && tab->packageName == packageEntry.name });
 		}
 
-		packageCountText = packageRows.size() == packages.size() ? Workspace::FormatCount(packages.size()) : Workspace::FormatCount(packageRows.size()) + " of " + Workspace::FormatCount(packages.size());
+		packageCountText = Localization::IsChinese() ? (packageRows.size() == packages.size() ? Workspace::FormatCount(packages.size()) + " 个包" : Workspace::FormatCount(packageRows.size()) + " / " + Workspace::FormatCount(packages.size()) + " 个包") : (packageRows.size() == packages.size() ? Workspace::FormatCount(packages.size()) : Workspace::FormatCount(packageRows.size()) + " of " + Workspace::FormatCount(packages.size()));
 	}
 
 	void RefreshTabs()
@@ -719,7 +745,7 @@ namespace
 		crumbPackage = tab->packageName;
 		crumbKind = KindLabel(tab->kind);
 		crumbHasObject = !tab->item.empty();
-		crumbCurrent = tab->item.empty() ? "All " + TextHelpers::Lowercase(crumbKind) : tab->item;
+		crumbCurrent = tab->item.empty() ? AllKindLabel(tab->kind) : tab->item;
 		findEnabled = tab->kind == "classes" || tab->kind == "structs";
 		findText = tab->find;
 
@@ -757,12 +783,12 @@ namespace
 		for (const auto& entry : allEntries)
 			matchCount += static_cast<int>(std::ranges::count_if(entry.members, [](const MemberView& member) { return member.match; }));
 
-		findCount = tab->find.empty() ? "" : matchCount ? std::to_string(matchCount) + " found" : "None";
+		findCount = tab->find.empty() ? "" : matchCount ? (Localization::IsChinese() ? std::format("找到 {} 项", matchCount) : std::to_string(matchCount) + " found") : Localization::Tr("None");
 
 		if (allEntries.empty())
 		{
-			viewerEmptyTitle = "No " + TextHelpers::Lowercase(KindLabel(tab->kind));
-			viewerEmptyText = tab->packageName + " has no " + TextHelpers::Lowercase(KindLabel(tab->kind)) + ".";
+			viewerEmptyTitle = Localization::IsChinese() ? "没有" + KindLabel(tab->kind) : "No " + TextHelpers::Lowercase(KindLabel(tab->kind));
+			viewerEmptyText = Localization::IsChinese() ? tab->packageName + " 中没有" + KindLabel(tab->kind) + "。" : tab->packageName + " has no " + TextHelpers::Lowercase(KindLabel(tab->kind)) + ".";
 		}
 
 		const std::string key = tab->packageName + '\n' + tab->kind + '\n' + tab->item;
@@ -811,7 +837,7 @@ namespace
 		contentsRows.push_back({
 			.type = "show-all",
 			.id = {},
-			.label = "All " + TextHelpers::Lowercase(KindLabel(contentsKind)),
+			.label = AllKindLabel(contentsKind),
 			.function = false,
 			.empty = false,
 			.selected = sameKind && tab->item.empty(),
@@ -947,7 +973,7 @@ namespace
 		}
 		else
 		{
-			editTitle = structName + " · " + member.name + " at " + Workspace::Hex(member.offset) + ", " + Workspace::ShortHex(member.size) + " bytes";
+			editTitle = Localization::IsChinese() ? structName + " · " + member.name + "，位于 " + Workspace::Hex(member.offset) + "，大小 " + Workspace::ShortHex(member.size) + " 字节" : structName + " · " + member.name + " at " + Workspace::Hex(member.offset) + ", " + Workspace::ShortHex(member.size) + " bytes";
 			overrideRows = { NewOverrideRow(member) };
 			useSubtypes = false;
 			useTwoSubtypes = false;
@@ -1034,7 +1060,7 @@ namespace
 
 		if (!IsValidIdentifier(name))
 		{
-			editError = "Use a valid C++ name.";
+			editError = Localization::Tr("Use a valid C++ name.");
 			State::Dirty("edit_error");
 			return;
 		}
@@ -1072,7 +1098,7 @@ namespace
 		const auto memberEnd = memberStart + static_cast<uint32_t>(member.size);
 		const auto fail = [](const Rml::String& message)
 		{
-			editError = message;
+			editError = Localization::TranslateDynamic(message);
 			State::Dirty("edit_error");
 		};
 
@@ -1303,7 +1329,7 @@ namespace
 
 		packageMenuVisible = true;
 		packageMenuName = packageEntry->name;
-		packageMenuSummary = std::format("{} classes · {} structs · {} functions · {} enums", packageEntry->classes.size(), packageEntry->structs.size(), packageEntry->functions.size(), packageEntry->enums.size());
+		packageMenuSummary = Localization::IsChinese() ? std::format("{} 个类 · {} 个结构体 · {} 个函数 · {} 个枚举", packageEntry->classes.size(), packageEntry->structs.size(), packageEntry->functions.size(), packageEntry->enums.size()) : std::format("{} classes · {} structs · {} functions · {} enums", packageEntry->classes.size(), packageEntry->structs.size(), packageEntry->functions.size(), packageEntry->enums.size());
 
 		packageMenuLeft = std::format("{}px", static_cast<int>(event.GetParameter<float>("mouse_x", 0.0f)));
 		packageMenuTop = std::format("{}px", static_cast<int>(event.GetParameter<float>("mouse_y", 0.0f)));
@@ -1388,6 +1414,7 @@ namespace
 		if (auto handle = constructor.RegisterStruct<EntryView>())
 		{
 			handle.RegisterMember("kind", &EntryView::kind);
+		handle.RegisterMember("kind_label", &EntryView::kindLabel);
 			handle.RegisterMember("standalone", &EntryView::standalone);
 			handle.RegisterMember("title", &EntryView::title);
 			handle.RegisterMember("open_name", &EntryView::openName);
@@ -1494,7 +1521,7 @@ void EditorWindow::Bind(Rml::DataModelConstructor& constructor)
 	constructor.Bind("contents_rows", &visibleContentsRows);
 
 	contentsList.Bind(constructor, "contents_top", "contents_bottom");
-	constructor.BindFunc("contents_placeholder", [](Rml::Variant& value) { value = "Filter " + TextHelpers::Lowercase(KindLabel(contentsKind)); });
+	constructor.BindFunc("contents_placeholder", [](Rml::Variant& value) { value = Localization::IsChinese() ? "筛选" + KindLabel(contentsKind) : "Filter " + TextHelpers::Lowercase(KindLabel(contentsKind)); });
 	constructor.BindFunc("contents_kind", [](Rml::Variant& value) { value = Rml::String(contentsKind); });
 
 	constructor.BindFunc("contents_all_count", [](Rml::Variant& value)
@@ -1527,6 +1554,22 @@ void EditorWindow::Bind(Rml::DataModelConstructor& constructor)
 
 void EditorWindow::Update(Rml::DataModelHandle model)
 {
+	if (shownLanguageRevision != Localization::Revision())
+	{
+		shownLanguageRevision = Localization::Revision();
+
+		RefreshPackages();
+		RefreshTabs();
+
+		if (ActiveTab())
+		{
+			RefreshViewer();
+			RefreshContents();
+		}
+
+		model.DirtyAllVariables();
+	}
+
 	if (model.IsVariableDirty("package_filter"))
 	{
 		RefreshPackages();

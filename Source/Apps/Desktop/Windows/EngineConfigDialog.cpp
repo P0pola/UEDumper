@@ -1,4 +1,5 @@
 #include "Apps/Desktop/Windows/EngineConfigDialog.hpp"
+#include "Apps/Desktop/Localization.hpp"
 
 #include "Apps/Desktop/Session.hpp"
 #include "Apps/Desktop/State.hpp"
@@ -95,7 +96,7 @@ namespace
 
 			if (!pattern)
 			{
-				error = name + " isn't a valid byte signature.";
+				error = Localization::IsChinese() ? name + " 不是有效的字节特征码。" : name + " isn't a valid byte signature.";
 				return std::nullopt;
 			}
 
@@ -112,7 +113,7 @@ namespace
 
 		if (digits.empty() || parseError != std::errc() || end != digits.data() + digits.size())
 		{
-			error = name + " has to be a hexadecimal RVA or a byte signature.";
+			error = Localization::IsChinese() ? name + " 必须是十六进制 RVA 或字节特征码。" : name + " has to be a hexadecimal RVA or a byte signature.";
 			return std::nullopt;
 		}
 
@@ -137,18 +138,18 @@ namespace
 			const auto game = gameValues.find(memberPath);
 
 			if (game != gameValues.end())
-				memberRows.push_back({ memberPath, game->second >= 0 ? std::format("0x{:X}", game->second) : std::string("unknown") });
+				memberRows.push_back({ memberPath, game->second >= 0 ? std::format("0x{:X}", game->second) : Localization::Tr("unknown") });
 		}
 	}
 
 	std::string PresetCaption(const EngineVersion version)
 	{
-		return std::format("Not searched for: the {} layout is used as set. Pick Auto as the engine version to find them in the game.", EngineVersionName(version));
+		return Localization::IsChinese() ? std::format("不搜索：使用已设置的 {} 布局。将引擎版本选为 Auto 可在游戏中查找。", EngineVersionName(version)) : std::format("Not searched for: the {} layout is used as set. Pick Auto as the engine version to find them in the game.", EngineVersionName(version));
 	}
 
 	Rml::String OffsetPlaceholder(const std::string& name)
 	{
-		return Session::Config().IsOffsetIgnored(name) ? "Ignored in the config" : "Searched when dumping";
+		return Session::Config().IsOffsetIgnored(name) ? Localization::Tr("Ignored in the config") : Localization::Tr("Searched when dumping");
 	}
 
 	Rml::String IndexText(const int index)
@@ -179,7 +180,7 @@ namespace
 
 		if (digits.empty() || parseError != std::errc() || end != digits.data() + digits.size() || index < 0)
 		{
-			error = name + " index has to be a vtable index, such as 0x44, or empty to find it.";
+			error = Localization::IsChinese() ? name + " 索引必须是虚表索引（例如 0x44），或留空以自动查找。" : name + " index has to be a vtable index, such as 0x44, or empty to find it.";
 			return std::nullopt;
 		}
 
@@ -263,7 +264,7 @@ namespace
 
 		if (!version)
 		{
-			errorText = "Pick an engine version.";
+			errorText = Localization::Tr("Pick an engine version.");
 			return std::nullopt;
 		}
 
@@ -282,7 +283,7 @@ namespace
 					offsets.push_back({ .name = name, .module = std::move(module), .ignored = true });
 				else if (!module.empty())
 				{
-					errorText = name + " has a module but no offset.";
+					errorText = Localization::IsChinese() ? name + " 指定了模块但没有偏移。" : name + " has a module but no offset.";
 					return std::nullopt;
 				}
 
@@ -399,7 +400,7 @@ namespace
 			return;
 
 		const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(DumpProgress::Clock::now() - steps.front().startTime).count();
-		auto status = std::format("{}… ({} s)", steps.back().text, seconds);
+		auto status = Localization::IsChinese() ? std::format("{}…（{} 秒）", Localization::TranslateDynamic(steps.back().text), seconds) : std::format("{}… ({} s)", steps.back().text, seconds);
 
 		if (status == findStatus)
 			return;
@@ -419,7 +420,7 @@ namespace
 		if (Session::IsBusy())
 		{
 			findFailed = true;
-			findStatus = "Wait until the current dump or export finishes.";
+			findStatus = Localization::Tr("Wait until the current dump or export finishes.");
 			DirtyFind();
 			return;
 		}
@@ -431,7 +432,7 @@ namespace
 		searchedConfig = *config;
 		finding = true;
 		findFailed = false;
-		findStatus = "Searching the game for GNames, GObjects, GWorld, GEngine, WorldSignificanceManagers, ProcessEvent and DrawTransition…";
+		findStatus = Localization::Tr("Searching the game for GNames, GObjects, GWorld, GEngine, WorldSignificanceManagers, ProcessEvent and DrawTransition…");
 		DirtyFind();
 
 		findProgress.Reset();
@@ -488,7 +489,7 @@ namespace
 		if (!Apply())
 		{
 			if (errorText.empty())
-				errorText = "Couldn't write " + Session::ConfigPath().string();
+				errorText = Localization::TranslateDynamic("Couldn't write " + Session::ConfigPath().string());
 
 			model.DirtyVariable("config_error");
 			return;
@@ -566,6 +567,18 @@ void EngineConfigDialog::Bind(Rml::DataModelConstructor& constructor)
 		value = text.empty() ? OffsetPlaceholder("GNames") : text;
 	});
 
+	constructor.BindFunc("config_gworld_text", [](Rml::Variant& value)
+	{
+		const auto text = OffsetText(Session::Config().FindOffset("GWorld"));
+		value = text.empty() ? OffsetPlaceholder("GWorld") : text;
+	});
+
+	constructor.BindFunc("config_processevent_text", [](Rml::Variant& value)
+	{
+		const auto text = OffsetText(Session::Config().FindOffset("ProcessEvent"));
+		value = text.empty() ? OffsetPlaceholder("ProcessEvent") : text;
+	});
+
 	for (const std::string name : { "GObjects", "GNames", "GWorld", "GEngine", "WorldSignificanceManagers", "ProcessEvent", "DrawTransition" })
 	{
 		constructor.BindFunc(std::format("config_{}_placeholder", name), [name](Rml::Variant& value) { value = OffsetPlaceholder(name); });
@@ -604,7 +617,7 @@ void EngineConfigDialog::Open()
 	if (!config.autoVersion)
 		memberCaption = PresetCaption(config.version);
 	else
-		memberCaption = "Found in the game when dumping; Find offsets finds them now.";
+		memberCaption = Localization::Tr("Found in the game when dumping; Find offsets finds them now.");
 
 	decryptionScriptText = config.decryptionScript;
 	detectObjectArray = config.detectObjectArray;
@@ -670,7 +683,7 @@ void EngineConfigDialog::Update()
 		missingText += (missingText.empty() ? "" : " ") + failure + ".";
 
 	findFailed = !search.failures.empty();
-	findStatus = foundText.empty() ? "Nothing was found." : "Found " + foundText + ".";
+	findStatus = Localization::IsChinese() ? (foundText.empty() ? std::string("未找到任何内容。") : "已找到 " + foundText + "。") : (foundText.empty() ? "Nothing was found." : "Found " + foundText + ".");
 
 	if (findFailed)
 		findStatus += " " + missingText;
@@ -678,7 +691,7 @@ void EngineConfigDialog::Update()
 	const auto foundVersion = search.version.value_or(searchedConfig->version);
 
 	if (searchedConfig->autoVersion && search.version)
-		findStatus = std::format("Detected Unreal Engine {}. {}", EngineVersionName(foundVersion), findStatus);
+		findStatus = Localization::IsChinese() ? std::format("检测到 Unreal Engine {}。{}", EngineVersionName(foundVersion), findStatus) : std::format("Detected Unreal Engine {}. {}", EngineVersionName(foundVersion), findStatus);
 
 	if (!searchedConfig->autoVersion)
 	{
@@ -704,12 +717,11 @@ void EngineConfigDialog::Update()
 		for (const auto& memberPath : search.notFoundMembers)
 			notFoundText += (notFoundText.empty() ? "" : ", ") + memberPath;
 
-		memberCaption =
-			notFoundText.empty() ? std::format("{} found in the game; Save keeps them.", search.memberOffsets.size()) : std::format("{} found in the game; Save keeps them. Not found: {}.", search.memberOffsets.size(), notFoundText);
+		memberCaption = Localization::IsChinese() ? (notFoundText.empty() ? std::format("在游戏中找到 {} 项；保存后会保留。", search.memberOffsets.size()) : std::format("在游戏中找到 {} 项；保存后会保留。未找到：{}。", search.memberOffsets.size(), notFoundText)) : (notFoundText.empty() ? std::format("{} found in the game; Save keeps them.", search.memberOffsets.size()) : std::format("{} found in the game; Save keeps them. Not found: {}.", search.memberOffsets.size(), notFoundText));
 	}
 	else
 	{
-		memberCaption = "Not found; the log says why.";
+		memberCaption = Localization::Tr("Not found; the log says why.");
 	}
 
 	finding = false;

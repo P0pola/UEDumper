@@ -1,6 +1,7 @@
 #include "Apps/Desktop/Windows/DumpspaceConfigDialog.hpp"
 
 #include "Apps/Desktop/Session.hpp"
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/State.hpp"
 #include "Apps/Desktop/Windows/DumpspaceAccess.hpp"
 #include "Apps/Desktop/Windows/WindowHelpers.hpp"
@@ -118,7 +119,7 @@ namespace
 		previewStatus.clear();
 		DirtyPreview();
 
-		listStatus = "Loading the game list from Dumpspace…";
+		listStatus = Localization::Tr("Loading the game list from Dumpspace…");
 		State::Dirty("ds_list_status");
 
 		listJob = std::async(std::launch::async, &DumpspaceConfigs::List);
@@ -129,7 +130,7 @@ namespace
 		selectedIndex = entryIndex;
 		selectedFiles.reset();
 		previewTab = "config";
-		previewStatus = "Downloading the config…";
+		previewStatus = Localization::Tr("Downloading the config…");
 		DirtyPreview();
 	}
 
@@ -234,10 +235,10 @@ void DumpspaceConfigDialog::Bind(Rml::DataModelConstructor& constructor)
 
 	constructor.Bind("ds_rows", &configRows);
 	constructor.Bind("ds_filter", &configFilter);
-	constructor.Bind("ds_list_status", &listStatus);
+	constructor.BindFunc("ds_list_status", [](Rml::Variant& value) { value = Rml::String(Localization::TranslateDynamic(listStatus)); });
 	constructor.Bind("ds_selected", &selectedIndex);
 	constructor.Bind("ds_tab", &previewTab);
-	constructor.Bind("ds_preview_status", &previewStatus);
+	constructor.BindFunc("ds_preview_status", [](Rml::Variant& value) { value = Rml::String(Localization::TranslateDynamic(previewStatus)); });
 
 	constructor.Bind("ds_preview_lines", &previewLines);
 
@@ -245,7 +246,7 @@ void DumpspaceConfigDialog::Bind(Rml::DataModelConstructor& constructor)
 
 	constructor.BindFunc("ds_can_use", [](Rml::Variant& value) { value = selectedFiles.has_value() && State::process.has_value(); });
 
-	constructor.BindFunc("ds_count_text", [](Rml::Variant& value) { value = std::to_string(configRows.size()) + " of " + std::to_string(entries.size()) + " configs"; });
+	constructor.BindFunc("ds_count_text", [](Rml::Variant& value) { value = Localization::IsChinese() ? std::to_string(configRows.size()) + " / " + std::to_string(entries.size()) + " 个配置" : std::to_string(configRows.size()) + " of " + std::to_string(entries.size()) + " configs"; });
 
 	constructor.BindFunc("ds_target_text", [](Rml::Variant& value)
 	{
@@ -253,14 +254,14 @@ void DumpspaceConfigDialog::Bind(Rml::DataModelConstructor& constructor)
 
 		if (targetPath.empty())
 		{
-			value = Rml::String("Attach to the game to use a config");
+			value = Rml::String(Localization::Tr("Attach to the game to use a config"));
 			return;
 		}
 
 		std::error_code errorCode;
 		const bool replaces = std::filesystem::exists(targetPath, errorCode);
 
-		value = "Saves as Configs/" + targetPath.filename().string() + (replaces ? ", replacing the existing file" : "");
+		value = Localization::IsChinese() ? "保存为 Configs/" + targetPath.filename().string() + (replaces ? "，并替换现有文件" : "") : "Saves as Configs/" + targetPath.filename().string() + (replaces ? ", replacing the existing file" : "");
 	});
 
 	constructor.BindEventCallback("dumpspace", &DumpspaceAction);

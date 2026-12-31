@@ -2,15 +2,19 @@
 
 #include "Core/Base/Logger.hpp"
 #include "Core/Base/Platform.hpp"
+#include "Core/Base/TextHelpers.hpp"
+#include "Core/System/MemoryProviderProtocol.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <span>
+#include <string_view>
 
 #if UEDUMPER_WINDOWS
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
 #else
 #include <netdb.h>
 #include <netinet/in.h>
@@ -21,25 +25,7 @@
 
 namespace
 {
-	constexpr uint32_t protocolVersion = 1;
-	constexpr uint32_t modulesCapability = 1 << 0;
-	constexpr uint32_t regionsCapability = 1 << 1;
-	constexpr uint32_t writeCapability = 1 << 2;
-	constexpr uint32_t findOffsetsCapability = 1 << 3;
-
-	constexpr uint8_t helloOpcode = 0x01;
-	constexpr uint8_t listProcessesOpcode = 0x02;
-	constexpr uint8_t attachOpcode = 0x03;
-	constexpr uint8_t modulesOpcode = 0x04;
-	constexpr uint8_t regionsOpcode = 0x05;
-	constexpr uint8_t readOpcode = 0x06;
-	constexpr uint8_t writeOpcode = 0x07;
-	constexpr uint8_t findOffsetsOpcode = 0x08;
-
-	constexpr uint8_t okStatus = 0;
-	constexpr uint8_t notFoundStatus = 1;
-	constexpr uint8_t accessDeniedStatus = 2;
-	constexpr uint8_t noMainModuleStatus = 3;
+	using namespace MemoryProviderProtocol;
 
 	constexpr uint64_t pageSize = 0x1000;
 	constexpr uint64_t pageMask = ~(pageSize - 1);
@@ -47,7 +33,6 @@ namespace
 	constexpr uint64_t readAheadSize = 0x10000;
 	constexpr size_t uncachedReadSize = 0x10000;
 	constexpr size_t pagesPerBatch = 1024;
-	constexpr uint32_t maximumResponseSize = 0x40000000;
 	constexpr auto pageLifetime = std::chrono::milliseconds(100);
 	constexpr auto prefetchedPageLifetime = std::chrono::seconds(2);
 
@@ -133,12 +118,29 @@ namespace
 		bool failed = false;
 	};
 
-	bool SendAll(const intptr_t socketHandle, const std::byte* bytes, size_t size)
+	bool SendAll(const intptr_t handle, const std::byte* bytes, size_t size, const bool namedPipe)
 	{
 		while (size > 0)
 		{
-			const auto chunk = static_cast<int>(std::min<size_t>(size, 0x100000));
-			const auto sent = send(static_cast<decltype(socket(0, 0, 0))>(socketHandle), reinterpret_cast<const char*>(bytes), chunk, sendFlags);
+			const auto chunk = static_cast<size_t>(std::min<size_t>(size, 0x100000));
+
+#if UEDUMPER_WINDOWS
+			if (namedPipe)
+			{
+				DWORD written = 0;
+
+				if (!WriteFile(reinterpret_cast<HANDLE>(handle), bytes, static_cast<DWORD>(chunk), &written, nullptr) || written == 0)
+					return false;
+
+				bytes += written;
+				size -= written;
+				continue;
+			}
+#else
+			(void)namedPipe;
+#endif
+
+			const auto sent = send(static_cast<decltype(socket(0, 0, 0))>(handle), reinterpret_cast<const char*>(bytes), static_cast<int>(chunk), sendFlags);
 
 			if (sent <= 0)
 				return false;
@@ -150,12 +152,29 @@ namespace
 		return true;
 	}
 
-	bool ReceiveAll(const intptr_t socketHandle, std::byte* bytes, size_t size)
+	bool ReceiveAll(const intptr_t handle, std::byte* bytes, size_t size, const bool namedPipe)
 	{
 		while (size > 0)
 		{
-			const auto chunk = static_cast<int>(std::min<size_t>(size, 0x100000));
-			const auto received = recv(static_cast<decltype(socket(0, 0, 0))>(socketHandle), reinterpret_cast<char*>(bytes), chunk, 0);
+			const auto chunk = static_cast<size_t>(std::min<size_t>(size, 0x100000));
+
+#if UEDUMPER_WINDOWS
+			if (namedPipe)
+			{
+				DWORD received = 0;
+
+				if (!ReadFile(reinterpret_cast<HANDLE>(handle), bytes, static_cast<DWORD>(chunk), &received, nullptr) || received == 0)
+					return false;
+
+				bytes += received;
+				size -= received;
+				continue;
+			}
+#else
+			(void)namedPipe;
+#endif
+
+			const auto received = recv(static_cast<decltype(socket(0, 0, 0))>(handle), reinterpret_cast<char*>(bytes), static_cast<int>(chunk), 0);
 
 			if (received <= 0)
 				return false;
@@ -167,14 +186,79 @@ namespace
 		return true;
 	}
 
-	void CloseSocket(const intptr_t socketHandle)
+	void CloseConnectionHandle(const intptr_t handle, const bool namedPipe)
 	{
 #if UEDUMPER_WINDOWS
-		closesocket(static_cast<SOCKET>(socketHandle));
+		if (namedPipe)
+			CloseHandle(reinterpret_cast<HANDLE>(handle));
+		else
+			closesocket(static_cast<SOCKET>(handle));
 #else
-		close(static_cast<int>(socketHandle));
+		(void)namedPipe;
+		close(static_cast<int>(handle));
 #endif
 	}
+
+	std::string EndpointName(const bool injectedDll, const std::string& host, const uint16_t port)
+	{
+		return injectedDll ? std::string("the injected UEMenu DLL") : "the memory provider at " + host + ':' + std::to_string(port);
+	}
+
+#if UEDUMPER_WINDOWS
+	std::wstring FindInjectedDllPipe()
+	{
+		WIN32_FIND_DATAW entry{};
+		const HANDLE search = FindFirstFileW(injectedDllPipeSearch, &entry);
+
+		if (search == INVALID_HANDLE_VALUE)
+			return {};
+
+		std::wstring selectedName;
+		uint32_t selectedProcessId = 0;
+
+		do
+		{
+			const std::wstring_view name(entry.cFileName);
+			const auto separator = name.find(L'-');
+
+			if (separator == std::wstring_view::npos || separator + 1 >= name.size())
+				continue;
+
+			uint64_t processId = 0;
+			bool validProcessId = true;
+
+			for (const wchar_t character : name.substr(separator + 1))
+			{
+				if (character < L'0' || character > L'9')
+				{
+					validProcessId = false;
+					break;
+				}
+
+				processId = processId * 10 + static_cast<uint64_t>(character - L'0');
+
+				if (processId > UINT32_MAX)
+				{
+					validProcessId = false;
+					break;
+				}
+			}
+
+			if (validProcessId && processId > selectedProcessId)
+			{
+				selectedProcessId = static_cast<uint32_t>(processId);
+				selectedName.assign(name.data(), name.size());
+			}
+		} while (FindNextFileW(search, &entry));
+
+		FindClose(search);
+
+		if (selectedName.empty())
+			return {};
+
+		return std::wstring(injectedDllPipeRoot) + selectedName;
+	}
+#endif
 
 	bool StartSockets()
 	{
@@ -229,6 +313,14 @@ bool MemoryProvider::Configure(const std::string& endpoint)
 		return true;
 	}
 
+	if (TextHelpers::EqualsIgnoreCase(endpoint, "dll"))
+	{
+		activeProvider = std::make_shared<MemoryProvider>(true);
+
+		Logger::Log(LogLevel::Info, "MEMORY", "Using the injected UEMenu DLL as the memory provider");
+		return true;
+	}
+
 	const auto separator = endpoint.rfind(':');
 	const std::string host = separator == std::string::npos ? std::string("127.0.0.1") : endpoint.substr(0, separator);
 	const std::string portText = separator == std::string::npos ? endpoint : endpoint.substr(separator + 1);
@@ -238,7 +330,7 @@ bool MemoryProvider::Configure(const std::string& endpoint)
 
 	if (host.empty() || error != std::errc() || end != portText.data() + portText.size() || port == 0)
 	{
-		Logger::Log(LogLevel::Error, "MEMORY", "\"%s\" isn't a memory provider address, use host:port such as 127.0.0.1:7878", endpoint.c_str());
+		Logger::Log(LogLevel::Error, "MEMORY", "\"%s\" isn't a memory provider address, use dll or host:port such as 127.0.0.1:7878", endpoint.c_str());
 		activeProvider.reset();
 		return false;
 	}
@@ -256,7 +348,40 @@ std::shared_ptr<MemoryProvider> MemoryProvider::Active()
 	return activeProvider;
 }
 
+MemoryProviderStatus MemoryProvider::ActiveStatus()
+{
+	std::shared_ptr<MemoryProvider> provider;
+
+	{
+		std::lock_guard lock(activeMutex);
+		provider = activeProvider;
+	}
+
+	if (!provider)
+		return {};
+
+	std::lock_guard lock(provider->mutex);
+
+	return {
+		.configured = true,
+		.injectedDll = provider->injectedDll,
+		.endpoint = provider->injectedDll ? std::string("dll") : provider->host + ':' + std::to_string(provider->port),
+		.connected = provider->socketHandle >= 0,
+		.capabilities = provider->capabilities,
+		.attachedProcessId = provider->attachedProcessId,
+	};
+}
+
+bool MemoryProvider::IsInjectedDllMode()
+{
+	std::lock_guard lock(activeMutex);
+
+	return activeProvider && activeProvider->injectedDll;
+}
+
 MemoryProvider::MemoryProvider(std::string host, const uint16_t port) : host(std::move(host)), port(port) {}
+
+MemoryProvider::MemoryProvider(const bool injectedDll) : injectedDll(injectedDll) {}
 
 MemoryProvider::~MemoryProvider()
 {
@@ -268,55 +393,65 @@ bool MemoryProvider::Connect()
 	if (socketHandle >= 0)
 		return true;
 
-	if (!StartSockets())
-		return false;
-
-	addrinfo hints{};
-	hints.ai_family = AF_UNSPEC;
-	hints.ai_socktype = SOCK_STREAM;
-	hints.ai_protocol = IPPROTO_TCP;
-
-	addrinfo* addresses = nullptr;
-	const auto portText = std::to_string(port);
-
-	if (getaddrinfo(host.c_str(), portText.c_str(), &hints, &addresses) != 0 || !addresses)
+	if (injectedDll)
 	{
-		if (!reportedFailure)
-			Logger::Log(LogLevel::Error, "MEMORY", "Couldn't resolve the memory provider host %s", host.c_str());
-
-		reportedFailure = true;
-		return false;
+		if (!ConnectInjectedDll())
+			return false;
 	}
-
-	for (const auto* address = addresses; address && socketHandle < 0; address = address->ai_next)
+	else
 	{
-		const auto candidate = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
+		if (!StartSockets())
+			return false;
 
-		if (static_cast<intptr_t>(candidate) < 0)
-			continue;
+		addrinfo hints{};
+		hints.ai_family = AF_UNSPEC;
+		hints.ai_socktype = SOCK_STREAM;
+		hints.ai_protocol = IPPROTO_TCP;
 
-		if (connect(candidate, address->ai_addr, static_cast<int>(address->ai_addrlen)) != 0)
+		addrinfo* addresses = nullptr;
+		const auto portText = std::to_string(port);
+
+		if (getaddrinfo(host.c_str(), portText.c_str(), &hints, &addresses) != 0 || !addresses)
 		{
-			CloseSocket(static_cast<intptr_t>(candidate));
-			continue;
+			if (!reportedFailure)
+				Logger::Log(LogLevel::Error, "MEMORY", "Couldn't resolve the memory provider host %s", host.c_str());
+
+			reportedFailure = true;
+			return false;
 		}
 
-		const int noDelay = 1;
-		setsockopt(candidate, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
+		for (const auto* address = addresses; address && socketHandle < 0; address = address->ai_next)
+		{
+			const auto candidate = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
 
-		socketHandle = static_cast<intptr_t>(candidate);
+			if (static_cast<intptr_t>(candidate) < 0)
+				continue;
+
+			if (connect(candidate, address->ai_addr, static_cast<int>(address->ai_addrlen)) != 0)
+			{
+				CloseConnectionHandle(static_cast<intptr_t>(candidate), false);
+				continue;
+			}
+
+			const int noDelay = 1;
+			setsockopt(candidate, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
+
+			socketHandle = static_cast<intptr_t>(candidate);
+		}
+
+		freeaddrinfo(addresses);
+
+		if (socketHandle < 0)
+		{
+			if (!reportedFailure)
+				Logger::Log(LogLevel::Error, "MEMORY", "Couldn't connect to the memory provider at %s:%u", host.c_str(), port);
+
+			reportedFailure = true;
+			return false;
+		}
 	}
 
-	freeaddrinfo(addresses);
-
-	if (socketHandle < 0)
-	{
-		if (!reportedFailure)
-			Logger::Log(LogLevel::Error, "MEMORY", "Couldn't connect to the memory provider at %s:%u", host.c_str(), port);
-
-		reportedFailure = true;
-		return false;
-	}
+	const auto endpointName = EndpointName(injectedDll, host, port);
 
 	ByteWriter hello;
 	hello.Put<uint32_t>(protocolVersion);
@@ -325,7 +460,7 @@ bool MemoryProvider::Connect()
 
 	if (!response || response->status != okStatus)
 	{
-		Logger::Log(LogLevel::Error, "MEMORY", "The memory provider at %s:%u didn't answer Hello", host.c_str(), port);
+		Logger::Log(LogLevel::Error, "MEMORY", "%s didn't answer Hello", endpointName.c_str());
 		Disconnect();
 		reportedFailure = true;
 		return false;
@@ -337,23 +472,65 @@ bool MemoryProvider::Connect()
 
 	if (reader.Failed() || version != protocolVersion)
 	{
-		Logger::Log(LogLevel::Error, "MEMORY", "The memory provider speaks protocol version %u, UEDumper needs %u", version, protocolVersion);
+		Logger::Log(LogLevel::Error, "MEMORY", "%s speaks protocol version %u, UEDumper needs %u", endpointName.c_str(), version, protocolVersion);
 		Disconnect();
 		reportedFailure = true;
 		return false;
 	}
 
-	Logger::Log(LogLevel::Info, "MEMORY", "Connected to the memory provider at %s:%u (modules %s, regions %s, write %s, finds offsets %s)", host.c_str(), port, capabilities & modulesCapability ? "yes" : "no",
+	Logger::Log(LogLevel::Info, "MEMORY", "Connected to %s (modules %s, regions %s, write %s, finds offsets %s)", endpointName.c_str(), capabilities & modulesCapability ? "yes" : "no",
 		capabilities & regionsCapability ? "yes" : "no", capabilities & writeCapability ? "yes" : "no", capabilities & findOffsetsCapability ? "yes" : "no");
 
 	reportedFailure = false;
 	return true;
 }
 
+bool MemoryProvider::ConnectInjectedDll()
+{
+#if UEDUMPER_WINDOWS
+	const std::wstring pipeName = FindInjectedDllPipe();
+
+	if (pipeName.empty())
+	{
+		if (!reportedFailure)
+			Logger::Log(LogLevel::Error, "MEMORY", "Couldn't find an injected UEMenu DLL. Inject UEMenu.dll into the game first.");
+
+		reportedFailure = true;
+		return false;
+	}
+
+	HANDLE pipe = CreateFileW(pipeName.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+
+	if (pipe == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY)
+	{
+		WaitNamedPipeW(pipeName.c_str(), 500);
+		pipe = CreateFileW(pipeName.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+	}
+
+	if (pipe == INVALID_HANDLE_VALUE)
+	{
+		if (!reportedFailure)
+			Logger::Log(LogLevel::Error, "MEMORY", "Couldn't connect to the injected UEMenu DLL pipe");
+
+		reportedFailure = true;
+		return false;
+	}
+
+	socketHandle = reinterpret_cast<intptr_t>(pipe);
+	return true;
+#else
+	if (!reportedFailure)
+		Logger::Log(LogLevel::Error, "MEMORY", "The injected UEMenu DLL provider is only available on Windows");
+
+	reportedFailure = true;
+	return false;
+#endif
+}
+
 void MemoryProvider::Disconnect()
 {
 	if (socketHandle >= 0)
-		CloseSocket(socketHandle);
+		CloseConnectionHandle(socketHandle, injectedDll);
 
 	socketHandle = -1;
 	attachedProcessId = 0;
@@ -365,39 +542,41 @@ std::optional<MemoryProvider::Response> MemoryProvider::Exchange(const uint8_t o
 	if (socketHandle < 0)
 		return std::nullopt;
 
+	const auto endpointName = EndpointName(injectedDll, host, port);
+
 	ByteWriter request;
 	request.Put<uint32_t>(static_cast<uint32_t>(body.size() + 1));
 	request.Put<uint8_t>(opcode);
 	request.bytes.insert(request.bytes.end(), body.begin(), body.end());
 
-	if (!SendAll(socketHandle, request.bytes.data(), request.bytes.size()))
+	if (!SendAll(socketHandle, request.bytes.data(), request.bytes.size(), injectedDll))
 	{
-		Logger::Log(LogLevel::Error, "MEMORY", "The memory provider at %s:%u closed the connection before receiving %s", host.c_str(), port, OpcodeName(opcode));
+		Logger::Log(LogLevel::Error, "MEMORY", "%s closed the connection before receiving %s", endpointName.c_str(), OpcodeName(opcode));
 		Disconnect();
 		return std::nullopt;
 	}
 
 	uint32_t responseLength = 0;
 
-	if (!ReceiveAll(socketHandle, reinterpret_cast<std::byte*>(&responseLength), sizeof(responseLength)))
+	if (!ReceiveAll(socketHandle, reinterpret_cast<std::byte*>(&responseLength), sizeof(responseLength), injectedDll))
 	{
-		Logger::Log(LogLevel::Error, "MEMORY", "The memory provider at %s:%u closed the connection while handling %s", host.c_str(), port, OpcodeName(opcode));
+		Logger::Log(LogLevel::Error, "MEMORY", "%s closed the connection while handling %s", endpointName.c_str(), OpcodeName(opcode));
 		Disconnect();
 		return std::nullopt;
 	}
 
 	if (responseLength == 0 || responseLength > maximumResponseSize)
 	{
-		Logger::Log(LogLevel::Error, "MEMORY", "The memory provider at %s:%u answered %s with an invalid length of %u bytes", host.c_str(), port, OpcodeName(opcode), responseLength);
+		Logger::Log(LogLevel::Error, "MEMORY", "%s answered %s with an invalid length of %u bytes", endpointName.c_str(), OpcodeName(opcode), responseLength);
 		Disconnect();
 		return std::nullopt;
 	}
 
 	std::vector<std::byte> payload(responseLength);
 
-	if (!ReceiveAll(socketHandle, payload.data(), payload.size()))
+	if (!ReceiveAll(socketHandle, payload.data(), payload.size(), injectedDll))
 	{
-		Logger::Log(LogLevel::Error, "MEMORY", "The memory provider at %s:%u closed the connection in the middle of its %s response", host.c_str(), port, OpcodeName(opcode));
+		Logger::Log(LogLevel::Error, "MEMORY", "%s closed the connection in the middle of its %s response", endpointName.c_str(), OpcodeName(opcode));
 		Disconnect();
 		return std::nullopt;
 	}

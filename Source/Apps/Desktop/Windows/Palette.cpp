@@ -1,5 +1,6 @@
 #include "Apps/Desktop/Windows/Palette.hpp"
 
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Workspace.hpp"
 #include "Apps/Desktop/State.hpp"
 #include "Apps/Desktop/Windows/EditorWindow.hpp"
@@ -85,7 +86,7 @@ namespace
 
 			results.push_back({
 				.id = name,
-				.kind = candidate.kind,
+				.kind = Localization::TranslateDynamic(candidate.kind),
 				.before = name.substr(0, candidate.position),
 				.match = name.substr(candidate.position, matchLength),
 				.after = name.substr(candidate.position + matchLength),
@@ -130,9 +131,9 @@ void Palette::Bind(Rml::DataModelConstructor& constructor)
 	constructor.BindFunc("palette_hint", [](Rml::Variant& value)
 	{
 		if (!Rml::StringUtilities::StripWhitespace(query).empty())
-			value = Rml::String("No objects match.");
+			value = Rml::String(Localization::Tr("No objects match."));
 		else
-			value = "Type to search " + Workspace::FormatCount(static_cast<int64_t>(Workspace::ObjectCount())) + " classes, structs, enums and functions.";
+			value = Localization::IsChinese() ? "输入以搜索 " + Workspace::FormatCount(static_cast<int64_t>(Workspace::ObjectCount())) + " 个类、结构体、枚举和函数。" : "Type to search " + Workspace::FormatCount(static_cast<int64_t>(Workspace::ObjectCount())) + " classes, structs, enums and functions.";
 	});
 
 	constructor.BindEventCallback("palette_open", &PaletteOpen);

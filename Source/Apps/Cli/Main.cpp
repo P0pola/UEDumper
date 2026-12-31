@@ -651,7 +651,7 @@ download-config:
 
 	std::optional<EngineConfig> PrepareConfig(const Options& options, const std::filesystem::path& configPath)
 	{
-		EngineConfig config = EngineConfig::Default(options.engineVersion.value_or(EngineVersion::UE4_27));
+		EngineConfig config = EngineConfig::Default(options.engineVersion.value_or(EngineVersion::UE5_06));
 
 		std::error_code errorCode;
 

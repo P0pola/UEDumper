@@ -1,6 +1,8 @@
 #include "Apps/Desktop/Windows/LiveWindow.hpp"
 
 #include "Apps/Desktop/Interface.hpp"
+#include "Apps/Desktop/Localization.hpp"
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Session.hpp"
 #include "Apps/Desktop/State.hpp"
 #include "Apps/Desktop/VirtualList.hpp"
@@ -261,6 +263,7 @@ namespace
 	size_t firstLiveRow = 0;
 	size_t lastLiveRow = 0;
 	bool liveRowsChanged = false;
+	std::uint64_t shownLanguageRevision = 0;
 	Rml::String liveTop = "0dp";
 	Rml::String liveBottom = "0dp";
 	Rml::String inspectorName;
@@ -279,7 +282,7 @@ namespace
 	std::vector<OffsetChoice> offsetChoices;
 	Rml::String offsetLeadsTo;
 	Rml::String offsetPointsTo;
-	Rml::String offsetPointsLabel = "Pointer points to";
+	Rml::String offsetPointsLabel;
 	Rml::String offsetObjectClass;
 	Rml::String addressObjectClass;
 
@@ -579,7 +582,7 @@ namespace
 
 		if (error != std::errc() || end != text.data() + text.size())
 		{
-			State::ShowToast("\"" + std::string(text) + "\" isn't a valid " + NumberTypeName(target.kind));
+			State::ShowToast(Localization::IsChinese() ? "\"" + std::string(text) + "\" 不是有效的 " + NumberTypeName(target.kind) : "\"" + std::string(text) + "\" isn't a valid " + NumberTypeName(target.kind));
 			return false;
 		}
 
@@ -1066,7 +1069,7 @@ namespace
 		const auto reference = block.Read<Live::WeakObjectReference>(offset);
 
 		row.valueKind = "pointer";
-		row.value = std::format("ObjectIndex {} · Serial {}", reference.objectIndex, reference.serialNumber);
+		row.value = Localization::IsChinese() ? std::format("对象索引 {} · 序列号 {}", reference.objectIndex, reference.serialNumber) : std::format("ObjectIndex {} · Serial {}", reference.objectIndex, reference.serialNumber);
 
 		if (member.type.kind == PropertyKind::WeakObjectProperty && reference.objectIndex >= liveEngine->Objects().Count())
 			liveEngine->RefreshObjects();
@@ -1610,6 +1613,14 @@ namespace
 		lastLiveRow = last;
 
 		visibleLiveRows.assign(liveRows.begin() + static_cast<std::ptrdiff_t>(first), liveRows.begin() + static_cast<std::ptrdiff_t>(last));
+
+		for (auto& row : visibleLiveRows)
+		{
+			row.label = Localization::TranslateDynamic(row.label);
+			row.summary = Localization::TranslateDynamic(row.summary);
+			row.value = Localization::TranslateDynamic(row.value);
+			row.detail = Localization::TranslateDynamic(row.detail);
+		}
 		liveTop = std::format("{}dp", heightAbove);
 		liveBottom = std::format("{}dp", heightBelow);
 
@@ -1712,7 +1723,7 @@ namespace
 			{
 				ResultGroup group{
 					.structName = structure.cppName,
-					.kind = "class",
+					.kind = Localization::TranslateDynamic("class"),
 					.selected = searchTargetStruct == structure.cppName && searchTargetMember.empty(),
 				};
 
@@ -1820,9 +1831,9 @@ namespace
 			const auto& hops = foundPaths[pathIndex];
 
 			PathView view{
-				.title = std::format("Path {}", pathIndex + 1),
+				.title = Localization::IsChinese() ? std::format("路径 {}", pathIndex + 1) : std::format("Path {}", pathIndex + 1),
 				.via = inspector->name,
-				.levels = std::format("{}{} {}", hops.empty() ? "" : hops.back().target->cppName + " · ", hops.size(), hops.size() == 1 ? "level" : "levels"),
+				.levels = Localization::IsChinese() ? std::format("{}{} 层", hops.empty() ? "" : hops.back().target->cppName + " · ", hops.size()) : std::format("{}{} {}", hops.empty() ? "" : hops.back().target->cppName + " · ", hops.size(), hops.size() == 1 ? "level" : "levels"),
 				.expanded = expandedPath == static_cast<int>(pathIndex),
 			};
 
@@ -2031,7 +2042,7 @@ namespace
 
 	void FinishPathSearch()
 	{
-		searchStatus = std::format("Checked {} live objects", Workspace::FormatCount(static_cast<int64_t>(pathSearch.checkedObjects)));
+		searchStatus = Localization::IsChinese() ? std::format("已检查 {} 个实时对象", Workspace::FormatCount(static_cast<int64_t>(pathSearch.checkedObjects))) : std::format("Checked {} live objects", Workspace::FormatCount(static_cast<int64_t>(pathSearch.checkedObjects)));
 
 		pathSearch.running = false;
 		pathSearch.queue.clear();
@@ -2075,7 +2086,7 @@ namespace
 		if (finished)
 			FinishPathSearch();
 		else
-			searchStatus = std::format("Searching live objects, {} checked", Workspace::FormatCount(static_cast<int64_t>(pathSearch.checkedObjects)));
+			searchStatus = Localization::IsChinese() ? std::format("正在搜索实时对象，已检查 {} 个", Workspace::FormatCount(static_cast<int64_t>(pathSearch.checkedObjects))) : std::format("Searching live objects, {} checked", Workspace::FormatCount(static_cast<int64_t>(pathSearch.checkedObjects)));
 
 		if (foundPaths.size() != previousPathCount)
 		{
@@ -2101,7 +2112,7 @@ namespace
 		pathSearch.queue.push_back({ rootAddress, root, {} });
 		pathSearch.running = true;
 
-		searchStatus = "Searching live objects";
+		searchStatus = Localization::Tr("Searching live objects");
 	}
 
 	uint64_t ResolveHopAddress(const std::vector<Hop>& hops, const size_t hopIndex)
@@ -2177,7 +2188,7 @@ namespace
 
 		const auto className = RuntimeClassName(address);
 
-		return className.empty() ? Rml::String("not a known UObject") : className + " · " + ObjectName(address);
+		return className.empty() ? Rml::String(Localization::Tr("not a known UObject")) : className + " · " + ObjectName(address);
 	}
 
 	void RefreshAddressPreview()
@@ -2192,7 +2203,7 @@ namespace
 		offsetLeadsTo = "—";
 		offsetPointsTo = "—";
 		offsetObjectClass = "—";
-		offsetPointsLabel = "Pointer points to";
+		offsetPointsLabel = Localization::Tr("Pointer points to");
 
 		if (addOffsetIndex < 0 || addOffsetIndex >= static_cast<int>(offsetChoices.size()) || !liveEngine)
 			return;
@@ -2200,11 +2211,11 @@ namespace
 		const auto& offset = offsetChoices[static_cast<size_t>(addOffsetIndex)];
 
 		if (offset.name == worldMapOffset)
-			offsetPointsLabel = "First World";
+			offsetPointsLabel = Localization::Tr("First World");
 
 		if (!offset.location)
 		{
-			offsetLeadsTo = "couldn't resolve";
+			offsetLeadsTo = Localization::Tr("couldn't resolve");
 			return;
 		}
 
@@ -2248,7 +2259,7 @@ namespace
 
 	void ShowAddError(const Rml::String& message)
 	{
-		addError = message;
+		addError = Localization::TranslateDynamic(message);
 		State::Dirty("add_error");
 	}
 
@@ -2347,11 +2358,11 @@ namespace
 	{
 		if (ReadingObjects())
 		{
-			objectStatus = std::format("Reading the object array: {} of {}", Workspace::FormatCount(static_cast<int64_t>(objectsRead)), Workspace::FormatCount(static_cast<int64_t>(objectAddresses.size())));
+			objectStatus = Localization::IsChinese() ? std::format("正在读取对象数组：{} / {}", Workspace::FormatCount(static_cast<int64_t>(objectsRead)), Workspace::FormatCount(static_cast<int64_t>(objectAddresses.size()))) : std::format("Reading the object array: {} of {}", Workspace::FormatCount(static_cast<int64_t>(objectsRead)), Workspace::FormatCount(static_cast<int64_t>(objectAddresses.size())));
 		}
 		else
 		{
-			objectStatus = std::format("{} of {} live objects", Workspace::FormatCount(static_cast<int64_t>(matchingObjects.size())), Workspace::FormatCount(static_cast<int64_t>(objectEntries.size())));
+			objectStatus = Localization::IsChinese() ? std::format("{} / {} 个实时对象", Workspace::FormatCount(static_cast<int64_t>(matchingObjects.size())), Workspace::FormatCount(static_cast<int64_t>(objectEntries.size()))) : std::format("{} of {} live objects", Workspace::FormatCount(static_cast<int64_t>(matchingObjects.size())), Workspace::FormatCount(static_cast<int64_t>(objectEntries.size())));
 		}
 
 		State::Dirty("object_status");
@@ -2970,6 +2981,15 @@ void LiveWindow::Bind(Rml::DataModelConstructor& constructor)
 
 void LiveWindow::Update(Rml::DataModelHandle model)
 {
+	if (shownLanguageRevision != Localization::Revision())
+	{
+		shownLanguageRevision = Localization::Revision();
+		liveRowsChanged = true;
+
+		if (State::dialog == "add-inspector")
+			RefreshOffsetPreview();
+	}
+
 	if (model.IsVariableDirty("search_query"))
 	{
 		RefreshSearchResults();

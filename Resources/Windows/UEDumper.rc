@@ -17,10 +17,10 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "Unreal Engine dumper with live inspect"
             VALUE "FileVersion", "2.0.0.0"
-            VALUE "InternalName", "UEDumper.exe"
+            VALUE "InternalName", "ntedumper.exe"
             VALUE "LegalCopyright", "Copyright (C) 2023 Spuckwaffel"
-            VALUE "OriginalFilename", "UEDumper.exe"
-            VALUE "ProductName", "UEDumper"
+            VALUE "OriginalFilename", "ntedumper.exe"
+            VALUE "ProductName", "ntedumper"
             VALUE "ProductVersion", "2.0.0.0"
         END
     END

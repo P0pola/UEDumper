@@ -1,6 +1,7 @@
 #include "Apps/Desktop/Windows/ProjectPicker.hpp"
 
 #include "Apps/Desktop/Automation.hpp"
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Session.hpp"
 #include "Apps/Desktop/State.hpp"
 #include "Apps/Desktop/Windows/EditorWindow.hpp"
@@ -87,7 +88,7 @@ namespace
 
 			if (path.empty() || !std::filesystem::is_regular_file(path, errorCode))
 			{
-				loadError = "No file at that path.";
+				loadError = Localization::TranslateDynamic("No file at that path.");
 				model.DirtyVariable("project_load_error");
 				return;
 			}

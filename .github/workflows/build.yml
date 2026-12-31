@@ -68,7 +68,7 @@ jobs:
           folder="UEDumper-$VERSION-linux-x64"
           mkdir -p "Packages/$folder"
 
-          cp Output/Linux/Release/UEDumper Output/Linux/Release/UEDumperCLI "Packages/$folder"
+          cp Output/Linux/Release/ntedumper Output/Linux/Release/UEDumperCLI "Packages/$folder"
           cp -r README.md LICENSE Docs Examples "Packages/$folder"
 
           tar -C Packages -czf "Packages/$folder.tar.gz" "$folder"
@@ -121,7 +121,7 @@ jobs:
           memhvFolder="MemhvProvider-$VERSION-windows-x64"
           mkdir -p "Packages/$folder" "Packages/$dmaFolder" "Packages/$memhvFolder"
 
-          cp Output/Windows/Release/UEDumper.exe Output/Windows/Release/UEDumperCLI.exe "Packages/$folder"
+          cp Output/Windows/Release/ntedumper.exe Output/Windows/Release/UEDumperCLI.exe "Packages/$folder"
           cp -r README.md LICENSE Docs Examples "Packages/$folder"
 
           cp Providers/DMA/UEDumper-DMA-Provider.exe Providers/DMA/README.md "Packages/$dmaFolder"

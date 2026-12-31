@@ -61,7 +61,7 @@
 					<div class="entry" data-for="entry : entries">
 						<div class="entry-head">
 							<div class="entry-kind">
-								<span>{{entry.kind}}</span>
+								<span>{{entry.kind_label}}</span>
 								<span class="tag tag-accent" data-if="entry.edited_count > 0"><span>{{entry.edited_count}} edited</span></span>
 								<span class="tag" data-if="entry.missed_count > 0"><span>{{entry.missed_count}} unknown</span></span>
 							</div>

@@ -55,7 +55,7 @@ struct EngineConfig
 	bool autoVersion = true;
 	bool versionFound = true;
 	bool detectionDone = false;
-	EngineVersion version = EngineVersion::UE4_27;
+	EngineVersion version = EngineVersion::UE5_06;
 	CompilerAbi abi = CompilerAbi::Msvc;
 	EngineFeatures features;
 	int processEventIndex = -1;

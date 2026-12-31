@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
+#include <cstring>
 #include <format>
 #include <stdexcept>
 
@@ -152,7 +154,7 @@ void McpTools::Register(McpServer& server, ScriptEngine& scriptEngine, ScriptEng
 
 	server.AddTool({
 		"read_memory",
-		"Reads up to 4096 bytes from the attached process and returns a hex dump. Unreadable pages read as zeros.",
+		"Reads up to 4096 bytes from the attached process. format hex returns the classic hex dump; bytes returns a JSON byte array; u8/u16/u32/u64 and i8/i16/i32/i64 return little-endian integer arrays; f32/f64 return floats; string and utf16 return decoded text. Unreadable pages read as zeros.",
 		{
 			{ "type", "object" },
 			{
@@ -160,6 +162,7 @@ void McpTools::Register(McpServer& server, ScriptEngine& scriptEngine, ScriptEng
 				{
 					{ "address", { { "type", "string" }, { "description", "Start address, hex (0x...) or decimal" } } },
 					{ "size", { { "type", "integer" }, { "minimum", 1 }, { "maximum", maximumReadSize } } },
+					{ "format", { { "type", "string" }, { "enum", Json::array({ "hex", "bytes", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "string", "utf16" }) }, { "description", "Output format (default hex)" } } },
 				},
 			},
 			{ "required", Json::array({ "address", "size" }) },
@@ -170,6 +173,7 @@ void McpTools::Register(McpServer& server, ScriptEngine& scriptEngine, ScriptEng
 
 		const uint64_t address = ParseAddress(arguments.at("address"));
 		const auto size = arguments.at("size").get<size_t>();
+		const auto format = TextHelpers::Lowercase(arguments.value("format", std::string("hex")));
 
 		if (size == 0 || size > maximumReadSize)
 			return { std::format("size has to be between 1 and {}", maximumReadSize), true };
@@ -177,12 +181,144 @@ void McpTools::Register(McpServer& server, ScriptEngine& scriptEngine, ScriptEng
 		std::vector<uint8_t> bytes(size);
 		const bool complete = process.Read(address, bytes.data(), bytes.size());
 
-		auto dump = HexDump(address, bytes);
+		if (format == "hex")
+		{
+			auto dump = HexDump(address, bytes);
 
-		if (!complete)
-			dump += "Part of the range couldn't be read and is shown as zeros.\n";
+			if (!complete)
+				dump += "Part of the range couldn't be read and is shown as zeros.\n";
 
-		return { dump };
+			return { dump };
+		}
+
+		Json result = {
+			{ "address", std::format("0x{:X}", address) },
+			{ "size", size },
+			{ "format", format },
+			{ "complete", complete },
+		};
+
+		const auto dumpJson = [](const Json& value) { return value.dump(2, ' ', false, Json::error_handler_t::replace); };
+
+		if (format == "bytes")
+		{
+			result["bytes"] = bytes;
+			return { dumpJson(result) };
+		}
+
+		if (format == "string")
+		{
+			const auto terminator = std::find(bytes.begin(), bytes.end(), uint8_t{ 0 });
+			result["text"] = std::string(reinterpret_cast<const char*>(bytes.data()), static_cast<size_t>(terminator - bytes.begin()));
+			return { dumpJson(result) };
+		}
+
+		if (format == "utf16")
+		{
+			if (size % sizeof(char16_t) != 0)
+				return { "size has to be a multiple of 2 for format utf16", true };
+
+			std::u16string text(size / sizeof(char16_t), u'\0');
+			std::memcpy(text.data(), bytes.data(), size);
+
+			const auto terminator = std::find(text.begin(), text.end(), u'\0');
+			text.erase(terminator, text.end());
+			result["text"] = TextHelpers::Utf16ToUtf8(text);
+			return { dumpJson(result) };
+		}
+
+		size_t width = 0;
+
+		if (format == "u8" || format == "i8")
+			width = 1;
+		else if (format == "u16" || format == "i16")
+			width = 2;
+		else if (format == "u32" || format == "i32" || format == "f32")
+			width = 4;
+		else if (format == "u64" || format == "i64" || format == "f64")
+			width = 8;
+
+		if (width == 0)
+			return { "format has to be hex, bytes, u8, u16, u32, u64, i8, i16, i32, i64, f32, f64, string or utf16", true };
+
+		if (size % width != 0)
+			return { std::format("size has to be a multiple of {} for format {}", width, format), true };
+
+		Json values = Json::array();
+		const auto pushFloat = [&values](const double value)
+		{
+			if (std::isnan(value))
+				values.push_back("NaN");
+			else if (std::isinf(value))
+				values.push_back(value < 0 ? "-Infinity" : "Infinity");
+			else
+				values.push_back(value);
+		};
+
+		for (size_t offset = 0; offset < bytes.size(); offset += width)
+		{
+			const uint8_t* source = bytes.data() + offset;
+
+			if (format == "u8")
+				values.push_back(*source);
+			else if (format == "i8")
+			{
+				int8_t value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				values.push_back(value);
+			}
+			else if (format == "u16")
+			{
+				uint16_t value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				values.push_back(value);
+			}
+			else if (format == "i16")
+			{
+				int16_t value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				values.push_back(value);
+			}
+			else if (format == "u32")
+			{
+				uint32_t value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				values.push_back(value);
+			}
+			else if (format == "i32")
+			{
+				int32_t value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				values.push_back(value);
+			}
+			else if (format == "u64")
+			{
+				uint64_t value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				values.push_back(value);
+			}
+			else if (format == "i64")
+			{
+				int64_t value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				values.push_back(value);
+			}
+			else if (format == "f32")
+			{
+				float value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				pushFloat(value);
+			}
+			else if (format == "f64")
+			{
+				double value = 0;
+				std::memcpy(&value, source, sizeof(value));
+				pushFloat(value);
+			}
+		}
+
+		result["values"] = std::move(values);
+		return { dumpJson(result) };
 	},
 	});
 
@@ -318,5 +454,7 @@ void McpTools::Register(McpServer& server, ScriptEngine& scriptEngine, ScriptEng
 
 	RegisterRepairTools(server, processProvider, sessionProvider);
 	RegisterCodeTools(server, processProvider, sessionProvider);
+	RegisterRuntimeTools(server, processProvider, sessionProvider);
+	RegisterObjectTools(server, processProvider, sessionProvider);
 	RegisterDumpTools(server, std::move(processProvider), std::move(sessionProvider));
 }

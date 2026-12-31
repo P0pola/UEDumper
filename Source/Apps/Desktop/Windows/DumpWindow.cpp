@@ -1,5 +1,6 @@
 #include "Apps/Desktop/Windows/DumpWindow.hpp"
 
+#include "Apps/Desktop/Localization.hpp"
 #include "Apps/Desktop/Automation.hpp"
 #include "Apps/Desktop/Session.hpp"
 #include "Apps/Desktop/State.hpp"
@@ -88,7 +89,7 @@ namespace
 			const bool isDone = index + 1 < steps.size();
 			const auto endTime = isDone ? steps[index + 1].startTime : now;
 
-			rows.push_back({ steps[index].text, DurationText(endTime - steps[index].startTime), isDone });
+			rows.push_back({ Localization::TranslateDynamic(steps[index].text), DurationText(endTime - steps[index].startTime), isDone });
 		}
 
 		return rows;
@@ -108,7 +109,7 @@ namespace
 
 		for (int index = 0; index < static_cast<int>(stageLabels.size()); index++)
 		{
-			StageRow row{ .label = stageLabels[index], .state = "pending", .counter = "Waiting", .width = "0%" };
+			StageRow row{ .label = Localization::Tr(stageLabels[index]), .state = "pending", .counter = Localization::Tr("Waiting"), .width = "0%" };
 
 			if (index < currentPhase)
 			{
@@ -119,7 +120,7 @@ namespace
 			else if (index == currentPhase && failed)
 			{
 				row.state = "failed";
-				row.counter = "Failed";
+				row.counter = Localization::Tr("Failed");
 			}
 			else if (index == currentPhase)
 			{
@@ -165,8 +166,8 @@ namespace
 		{
 			failed = true;
 			failedPhase = Session::Progress().phase;
-			errorMessage = error;
-			failedStageLabel = stageLabels[static_cast<size_t>(failedPhase)];
+			errorMessage = Localization::TranslateDynamic(error);
+			failedStageLabel = Localization::Tr(stageLabels[static_cast<size_t>(failedPhase)]);
 
 			Logger::Log(LogLevel::Error, "DUMP", "%s", error.c_str());
 
@@ -220,10 +221,7 @@ namespace
 
 	void CancelDump(Rml::DataModelHandle, Rml::Event&, const Rml::VariantList&)
 	{
-		cancelling = true;
-		Session::CancelJob();
-
-		State::Dirty("dump_cancelling");
+		DumpWindow::Cancel();
 	}
 
 	void ContinueDump(Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& arguments)
@@ -324,10 +322,10 @@ void DumpWindow::Update()
 	RefreshStages();
 }
 
-void DumpWindow::Start()
+void DumpWindow::Start(const bool ignoreProblem)
 {
 	Session::BeginDump();
-	Run(false);
+	Run(ignoreProblem);
 }
 
 bool DumpWindow::Continue(const bool ignoreProblem)
@@ -336,5 +334,17 @@ bool DumpWindow::Continue(const bool ignoreProblem)
 		return false;
 
 	Run(ignoreProblem);
+	return true;
+}
+
+bool DumpWindow::Cancel()
+{
+	if (!Session::IsBusy())
+		return false;
+
+	cancelling = true;
+	Session::CancelJob();
+
+	State::Dirty("dump_cancelling");
 	return true;
 }
